@@ -35,5 +35,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+          Shares games copied into PCPlay with engine add-ons. Only the system
+          can call it directly (MANAGE_DOCUMENTS); an add-on gets access to one
+          game at a time through the URI grant PCPlay adds when it starts it.
+        -->
+        <provider
+            android:name=".plugins.GamesDocumentsProvider"
+            android:authorities="${applicationId}.games"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
     </application>
 </manifest>

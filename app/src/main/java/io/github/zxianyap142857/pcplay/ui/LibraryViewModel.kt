@@ -2,6 +2,7 @@ package io.github.zxianyap142857.pcplay.ui
 
 import android.app.Application
 import android.content.Intent
+import android.os.Bundle
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,6 +19,7 @@ import io.github.zxianyap142857.pcplay.data.storageMode
 import io.github.zxianyap142857.pcplay.importer.FolderInfo
 import io.github.zxianyap142857.pcplay.importer.ImportProgress
 import io.github.zxianyap142857.pcplay.importer.SafTree
+import io.github.zxianyap142857.pcplay.plugins.GamesDocumentsProvider
 import io.github.zxianyap142857.pcplay.plugins.InstalledPlugin
 import io.github.zxianyap142857.pcplay.util.AppLog
 import io.github.zxianyap142857.pcplay.util.UserMessages
@@ -39,7 +41,7 @@ sealed interface ImportState {
 }
 
 sealed interface LaunchResult {
-    data class Start(val intent: Intent, val game: GameEntity) : LaunchResult
+    data class Start(val intent: Intent, val options: Bundle?, val game: GameEntity) : LaunchResult
     data class Blocked(val message: String) : LaunchResult
 }
 
@@ -145,11 +147,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 uri
             }
-            StorageMode.INTERNAL ->
-                // Sharing PCPlay's private game folders with add-ons is built with the first add-on (phase 1).
-                return@withContext block(game, "Games copied to the phone can be launched once the first add-on ships. Use “play in place” for now.")
+            StorageMode.INTERNAL -> {
+                val dir = graph.importer.localDirOf(game)
+                if (dir == null || !dir.isDirectory) {
+                    return@withContext block(game, "This game's files are missing from the phone. Remove it and add it again.")
+                }
+                GamesDocumentsProvider.treeUriFor(dir.name)
+            }
         }
-        LaunchResult.Start(graph.plugins.buildLaunchIntent(plugin, game, folder), game)
+        LaunchResult.Start(graph.plugins.buildLaunchIntent(plugin, game, folder), graph.plugins.launchOptions(), game)
     }
 
     fun onLaunched(game: GameEntity) {

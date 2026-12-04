@@ -145,7 +145,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
                                 when (val r = vm.prepareLaunch(game)) {
                                     is LaunchResult.Blocked -> vm.showMessage(r.message)
                                     is LaunchResult.Start -> try {
-                                        context.startActivity(r.intent)
+                                        context.startActivity(r.intent, r.options)
                                         vm.onLaunched(r.game)
                                     } catch (e: ActivityNotFoundException) {
                                         vm.onLaunchFailed(game, e)

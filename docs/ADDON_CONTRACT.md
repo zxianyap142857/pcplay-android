@@ -40,8 +40,26 @@ In the add-on's `AndroidManifest.xml`:
   uses a throw-away key.
 - Add-ons should check that the calling app is the launcher before running a game.
 
-## Still open (phase 1)
+## Where the folder comes from
 
-Games copied into the launcher's private storage need a way to be shared with
-the add-on (a read/write `DocumentsProvider` in the launcher). Until then only
-"play in place" games can be handed over.
+| Game kind | Intent data |
+|---|---|
+| Played in place | The tree URI the user picked (`com.android.externalstorage.documents`, or a USB drive) |
+| Copied to the phone | A tree URI from PCPlay's own provider, authority `<launcher package>.games` |
+
+PCPlay's provider lists no roots, so copied games never show in the Files app.
+Only the system can call it directly; an add-on reaches one game at a time
+through the URI grant on the launch intent.
+
+## Caller identity
+
+On Android 14+ PCPlay starts add-ons with
+`ActivityOptions.setShareIdentityEnabled(true)`, so an add-on can read
+`getLaunchedFromPackage()` and check it is PCPlay. On older Android the
+referrer is the only hint; the folder grant is the real gate.
+
+## Add-ons
+
+| Family | Where | Engine |
+|---|---|---|
+| `kirikiri` | `addons/kirikiri/` | [krkr2](https://github.com/2468785842/krkr2) |
