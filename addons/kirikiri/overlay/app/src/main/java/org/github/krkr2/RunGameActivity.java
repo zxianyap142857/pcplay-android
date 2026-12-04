@@ -8,9 +8,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -42,9 +44,16 @@ public final class RunGameActivity extends AppCompatActivity {
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile boolean ownsBusy;
 
+    private TextView heading;
     private TextView status;
     private LinearProgressIndicator bar;
     private MaterialButton button;
+    private MaterialButton logButton;
+    private TextView logView;
+
+    /** Set once krkr2's game screen was started from here. */
+    private boolean gameStarted;
+    private long gameStartedAt;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -74,7 +83,7 @@ public final class RunGameActivity extends AppCompatActivity {
             gameId = folder.toString();
         }
         setTitle(title.isEmpty() ? getString(R.string.pcplay_addon_name) : title);
-        ((TextView) findViewById(android.R.id.title)).setText(title.isEmpty() ? "KiriKiri game" : title);
+        heading.setText(title.isEmpty() ? "KiriKiri game" : title);
 
         final File target = GameMirror.folderFor(this, gameId);
         worker.execute(() -> prepare(folder, target));
@@ -116,9 +125,12 @@ public final class RunGameActivity extends AppCompatActivity {
                 if (isFinishing() || cancelled.get()) {
                     return;
                 }
+                // Stay underneath the game screen, so this screen can say
+                // what happened if the game closes right away.
+                gameStarted = true;
+                gameStartedAt = android.os.SystemClock.elapsedRealtime();
                 startActivity(new Intent(this, GameActivity.class)
                         .putExtra(GameActivity.EXTRA_ARGUMENTS, argv));
-                finish();
             });
         } catch (GameMirror.MirrorException userFacing) {
             fail(userFacing.getMessage());
@@ -128,6 +140,25 @@ public final class RunGameActivity extends AppCompatActivity {
             fail("The game could not be prepared. Check the phone's free space and try again.");
         } finally {
             release();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!gameStarted) {
+            return;
+        }
+        gameStarted = false;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        long seconds = (android.os.SystemClock.elapsedRealtime() - gameStartedAt) / 1000;
+        if (seconds < 20) {
+            showError("The game closed right after it started. The engine may not support "
+                    + "something this game needs."
+                    + (diagnosticsAllowed() ? " Tap \"Show log\" and send the log to the developer." : ""));
+        } else {
+            // A normal quit from the game: go straight back to PCPlay.
+            finish();
         }
     }
 
@@ -154,8 +185,7 @@ public final class RunGameActivity extends AppCompatActivity {
         root.setGravity(Gravity.CENTER_VERTICAL);
         root.setPadding(pad, pad, pad, pad);
 
-        TextView heading = new TextView(this);
-        heading.setId(android.R.id.title);
+        heading = new TextView(this);
         heading.setTextSize(22);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setText("KiriKiri game");
@@ -183,6 +213,21 @@ public final class RunGameActivity extends AppCompatActivity {
         lp.topMargin = dp(16);
         root.addView(button, lp);
 
+        logButton = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        logButton.setText("Show log");
+        logButton.setVisibility(View.GONE);
+        logButton.setOnClickListener(v -> showLog());
+        root.addView(logButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        logView = new TextView(this);
+        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setTextSize(10);
+        logView.setTextIsSelectable(true);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(logView);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         setContentView(root);
     }
 
@@ -204,9 +249,55 @@ public final class RunGameActivity extends AppCompatActivity {
 
     private void showError(String message) {
         status.setText(message);
-        bar.setVisibility(android.view.View.GONE);
-        button.setText(android.R.string.ok);
+        bar.setVisibility(View.GONE);
+        button.setText("Back to PCPlay");
         button.setOnClickListener(v -> finish());
+        if (diagnosticsAllowed()) {
+            logButton.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** Only test (debug) builds show technical logs; release builds show plain messages. */
+    private boolean diagnosticsAllowed() {
+        return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    }
+
+    /**
+     * Shows this app's own recent log lines (Android only lets an app read its
+     * own). Nothing leaves the phone unless the user copies it.
+     */
+    private void showLog() {
+        logButton.setEnabled(false);
+        logView.setText("Reading log…");
+        new Thread(() -> {
+            String text;
+            try {
+                Process p = new ProcessBuilder("logcat", "-d", "-t", "600", "-v", "time")
+                        .redirectErrorStream(true).start();
+                StringBuilder sb = new StringBuilder();
+                try (java.io.BufferedReader r = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(p.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                    for (String line; (line = r.readLine()) != null && sb.length() < 400_000; ) {
+                        sb.append(line).append('\n');
+                    }
+                }
+                text = sb.length() == 0 ? "The log is empty." : sb.toString();
+            } catch (Exception e) {
+                text = "Could not read the log.";
+            }
+            final String shown = text;
+            main.post(() -> {
+                logView.setText(shown);
+                logButton.setEnabled(true);
+                logButton.setText("Copy log");
+                logButton.setOnClickListener(v -> {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("KiriKiri add-on log", shown));
+                    logButton.setText("Copied");
+                });
+            });
+        }, "pcplay-log").start();
     }
 
     private int dp(int value) {

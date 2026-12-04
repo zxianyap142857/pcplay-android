@@ -23,7 +23,6 @@
 
         <!-- Entry point for the PCPlay launcher (add-on contract version 1). -->
         <activity android:name=".RunGameActivity" android:exported="true"
-            android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
             <intent-filter>
                 <action android:name="io.github.zxianyap142857.pcplay.action.RUN_GAME" />
