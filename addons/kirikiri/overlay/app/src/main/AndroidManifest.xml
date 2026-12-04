@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PCPlay KiriKiri add-on manifest. Replaces krkr2's own manifest at build time
+  (see addons/kirikiri/apply-overlay.sh).
+
+  - No INTERNET permission: the add-on is fully offline.
+  - No storage permission: the launcher grants access to one game folder at a
+    time, and the add-on keeps its working copy in its own private storage.
+  - No home-screen icon: games are started from PCPlay.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+
+    <!-- Lets the add-on check who the launcher is (Android 11+ package visibility). -->
+    <queries>
+        <package android:name="io.github.zxianyap142857.pcplay" />
+        <package android:name="io.github.zxianyap142857.pcplay.debug" />
+    </queries>
+
+    <application android:label="@string/pcplay_addon_name" android:icon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.KrKr2" android:allowBackup="false"
+        android:usesCleartextTraffic="false">
+
+        <!-- Entry point for the PCPlay launcher (add-on contract version 1). -->
+        <activity android:name=".RunGameActivity" android:exported="true"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
+            <intent-filter>
+                <action android:name="io.github.zxianyap142857.pcplay.action.RUN_GAME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="io.github.zxianyap142857.pcplay.PLUGIN_FAMILY" android:value="kirikiri" />
+            <meta-data android:name="io.github.zxianyap142857.pcplay.CONTRACT_VERSION" android:value="1" />
+        </activity>
+
+        <!-- krkr2's own screens, reachable only from inside this app. -->
+        <activity android:name=".LauncherActivity" android:exported="false" />
+        <activity android:name=".GameActivity" android:exported="false"
+            android:process=":game" android:screenOrientation="userLandscape"
+            android:enableOnBackInvokedCallback="false"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|fontScale|touchscreen"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>

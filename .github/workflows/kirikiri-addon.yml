@@ -1,0 +1,126 @@
+name: Build KiriKiri add-on
+
+# Builds the PCPlay KiriKiri add-on APK from the krkr2 engine
+# (https://github.com/2468785842/krkr2) at the commit pinned in
+# addons/kirikiri/krkr2.ref, with PCPlay's overlay applied on top.
+#
+# The first build compiles all engine libraries (ffmpeg, boost, SDL ...)
+# and can take 2-4 hours. Later builds reuse the cached libraries.
+# Download the APK from the run's "Artifacts" section.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'addons/kirikiri/**'
+      - '.github/workflows/kirikiri-addon.yml'
+  pull_request:
+    paths:
+      - 'addons/kirikiri/**'
+      - '.github/workflows/kirikiri-addon.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kirikiri-addon-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ABI: arm64-v8a # Snapdragon and most current phones
+  NDK_VERSION: "28.0.13004108"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      VCPKG_MAX_CONCURRENCY: 4
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned krkr2 version
+        run: |
+          ref=$(tr -d '[:space:]' < addons/kirikiri/krkr2.ref)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "krkr2.ref must be a full commit id"; exit 1; }
+          echo "KRKR2_REF=$ref" >> "$GITHUB_ENV"
+
+      - name: Get krkr2 source
+        uses: actions/checkout@v4
+        with:
+          repository: 2468785842/krkr2
+          ref: ${{ env.KRKR2_REF }}
+          path: krkr2
+          persist-credentials: false
+
+      - name: Apply PCPlay overlay
+        run: bash addons/kirikiri/apply-overlay.sh krkr2
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install build tools
+        env:
+          VCPKG_ROOT: ${{ runner.temp }}/krkr2-vcpkg
+        run: |
+          baseline=$(grep -oP 'VCPKG_BASELINE:\s*\K[0-9a-f]{40}' krkr2/.github/workflows/build.yml)
+          echo "VCPKG_BASELINE=$baseline" >> "$GITHUB_ENV"
+          echo "VCPKG_ROOT=$VCPKG_ROOT" >> "$GITHUB_ENV"
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' "ndk;$NDK_VERSION" 'cmake;3.31.1'
+          sudo apt-get update
+          sudo apt-get install -y bison yasm nasm autoconf automake libtool pkg-config
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" checkout "$baseline"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      # Compiled engine libraries are cached between runs, so only the
+      # first build is slow. The cache holds build output only, no secrets.
+      - name: Restore compiled engine libraries
+        id: libcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache
+          key: vcpkg-android-${{ env.ABI }}-${{ env.VCPKG_BASELINE }}-${{ hashFiles('krkr2/vcpkg.json', 'krkr2/vcpkg-configuration.json', 'krkr2/vcpkg/**') }}
+          restore-keys: |
+            vcpkg-android-${{ env.ABI }}-${{ env.VCPKG_BASELINE }}-
+            vcpkg-android-${{ env.ABI }}-
+
+      - name: Build add-on APK (debug)
+        run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-bincache"
+          export VCPKG_BINARY_SOURCES="clear;files,$RUNNER_TEMP/vcpkg-bincache,readwrite"
+          bash krkr2/platforms/android/gradlew -p krkr2/platforms/android --no-daemon --max-workers=4 \
+            "-Pkrkr2.androidAbis=$ABI" :app:assembleDebug
+          mkdir -p out
+          cp krkr2/platforms/android/app/build/outputs/apk/debug/app-debug.apk out/pcplay-kirikiri-addon-debug.apk
+          cp krkr2/LICENSE out/KRKR2-LICENSE.txt
+          cp addons/kirikiri/README.md out/README.md
+
+      - name: Save compiled engine libraries
+        if: always() && steps.libcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache
+          key: vcpkg-android-${{ env.ABI }}-${{ env.VCPKG_BASELINE }}-${{ hashFiles('krkr2/vcpkg.json', 'krkr2/vcpkg-configuration.json', 'krkr2/vcpkg/**') }}-${{ github.run_id }}
+
+      - name: Upload add-on APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcplay-kirikiri-addon-debug-apk
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
