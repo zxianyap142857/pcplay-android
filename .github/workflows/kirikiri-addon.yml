@@ -4,8 +4,8 @@ name: Build KiriKiri add-on
 # (https://github.com/2468785842/krkr2) at the commit pinned in
 # addons/kirikiri/krkr2.ref, with PCPlay's overlay applied on top.
 #
-# The first build compiles all engine libraries (ffmpeg, boost, SDL ...)
-# and can take 2-4 hours. Later builds reuse the cached libraries.
+# A build without cache compiles all engine libraries (ffmpeg, boost,
+# SDL ...) and takes about 15 minutes. Later builds reuse cached libraries.
 # Download the APK from the run's "Artifacts" section.
 on:
   push:
