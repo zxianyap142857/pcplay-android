@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -62,6 +63,9 @@ public final class RunGameActivity extends AppCompatActivity {
             return;
         }
         ownsBusy = true;
+        // Keep the screen on while copying: phones pause apps whose screen
+        // turned off, which stalls a long copy halfway.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         Intent intent = getIntent();
         String title = clean(intent.getStringExtra(PcPlayCaller.EXTRA_GAME_TITLE), 80);
@@ -80,6 +84,8 @@ public final class RunGameActivity extends AppCompatActivity {
         try {
             GameMirror mirror = new GameMirror(this, folder, cancelled);
             File game = mirror.sync(target, new GameMirror.Progress() {
+                private long lastPost;
+
                 @Override
                 public void onScan(int files) {
                     post("Checking game files… " + files, -1);
@@ -87,12 +93,15 @@ public final class RunGameActivity extends AppCompatActivity {
 
                 @Override
                 public void onCopy(long copied, long total, String name) {
-                    if (total <= 0) {
-                        return;
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (total <= 0 || (copied < total && now - lastPost < 250)) {
+                        return; // at most four screen updates a second
                     }
+                    lastPost = now;
                     int percent = (int) Math.min(100, copied * 100 / total);
-                    post("Copying game files (first launch or after an update)… "
-                            + GameMirror.readable(copied) + " of " + GameMirror.readable(total), percent);
+                    post("Copying game files (first launch or after an update). Keep this screen open.\n"
+                            + GameMirror.readable(copied) + " of " + GameMirror.readable(total)
+                            + " · " + percent + "%", percent);
                 }
             });
             String[] argv = {"--game", game.getPath()};

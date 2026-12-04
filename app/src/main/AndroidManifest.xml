@@ -7,6 +7,15 @@
       through Android's own picker, and the app only gets access to those.
     -->
 
+    <!--
+      Keeps a long game copy running when the screen is off or the user
+      switches apps (foreground service with a progress notification).
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- Lets the launcher find installed engine add-ons (Android 11+ package visibility). -->
     <queries>
         <intent>
@@ -35,6 +44,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".ui.ImportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!--
           Shares games copied into PCPlay with engine add-ons. Only the system

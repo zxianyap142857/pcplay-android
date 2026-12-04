@@ -56,16 +56,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val auditEvents: StateFlow<List<AuditEventEntity>> = audit.observe()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _importState = MutableStateFlow<ImportState>(ImportState.Idle)
-    val importState: StateFlow<ImportState> = _importState.asStateFlow()
+    /** Imports belong to the app, not this screen, so they survive leaving it. */
+    private val imports = graph.imports
+    val importState: StateFlow<ImportState> = imports.state
 
-    private val _message = MutableStateFlow<String?>(null)
+    private val _message = imports.message
     val message: StateFlow<String?> = _message.asStateFlow()
 
     private val _plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     val plugins: StateFlow<List<InstalledPlugin>> = _plugins.asStateFlow()
-
-    private var importJob: Job? = null
 
     fun dismissMessage() {
         _message.value = null
@@ -79,51 +78,24 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----------------------------------------------------------------- import
 
-    fun onFolderPicked(uri: Uri) = runImport("Adding the folder") {
-        val info = importer.inspectFolder(uri, ::report)
-        _importState.value = ImportState.ChooseMode(info)
+    fun onFolderPicked(uri: Uri) = imports.run("Adding the folder") {
+        val info = importer.inspectFolder(uri, imports::report)
+        imports.setState(ImportState.ChooseMode(info))
     }
 
-    fun confirmFolder(info: FolderInfo, copyToPhone: Boolean) = runImport("Adding the game") {
-        val game = if (copyToPhone) importer.copyToPhone(info, ::report) else importer.addInPlace(info)
-        _importState.value = ImportState.Idle
+    fun confirmFolder(info: FolderInfo, copyToPhone: Boolean) = imports.run("Adding the game") {
+        val game = if (copyToPhone) importer.copyToPhone(info, imports::report) else importer.addInPlace(info)
+        imports.setState(ImportState.Idle)
         _message.value = "Added “${game.title}” (${Engine.fromId(game.engineId).displayName})."
     }
 
-    fun onArchivePicked(uri: Uri) = runImport("Unpacking the archive") {
-        val game = importer.importArchive(uri, ::report)
-        _importState.value = ImportState.Idle
+    fun onArchivePicked(uri: Uri) = imports.run("Unpacking the archive") {
+        val game = importer.importArchive(uri, imports::report)
+        imports.setState(ImportState.Idle)
         _message.value = "Added “${game.title}” (${Engine.fromId(game.engineId).displayName})."
     }
 
-    fun cancelImport() {
-        importJob?.cancel()
-        _importState.value = ImportState.Idle
-    }
-
-    private fun report(p: ImportProgress) {
-        _importState.value = ImportState.Working(p)
-    }
-
-    private fun runImport(action: String, block: suspend () -> Unit) {
-        importJob?.cancel()
-        _importState.value = ImportState.Working(ImportProgress("Please wait", 0, 0))
-        importJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                block()
-            } catch (c: CancellationException) {
-                withContext(kotlinx.coroutines.NonCancellable) {
-                    audit.record(AuditType.IMPORT_CANCELLED, detail = action)
-                }
-                throw c
-            } catch (t: Throwable) {
-                AppLog.w("$action failed", t)
-                _importState.value = ImportState.Idle
-                _message.value = UserMessages.forError(action, t)
-                audit.record(AuditType.IMPORT_FAILED, detail = "$action: ${t.javaClass.simpleName}")
-            }
-        }
-    }
+    fun cancelImport() = imports.cancel()
 
     // ----------------------------------------------------------------- launch
 

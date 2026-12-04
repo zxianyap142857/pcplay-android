@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +64,7 @@ import io.github.zxianyap142857.pcplay.data.GameEntity
 import io.github.zxianyap142857.pcplay.data.StorageMode
 import io.github.zxianyap142857.pcplay.data.storageMode
 import io.github.zxianyap142857.pcplay.importer.FolderInfo
+import io.github.zxianyap142857.pcplay.importer.ImportProgress
 import kotlinx.coroutines.launch
 
 private val ARCHIVE_MIME_TYPES = arrayOf(
@@ -164,7 +167,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
     }
 
     when (val s = importState) {
-        is ImportState.Working -> ProgressDialog(s.progress.label, s.progress.fraction, onCancel = vm::cancelImport)
+        is ImportState.Working -> ProgressDialog(s.progress, onCancel = vm::cancelImport)
         is ImportState.ChooseMode -> ChooseModeDialog(
             info = s.info,
             onInPlace = { vm.confirmFolder(s.info, copyToPhone = false) },
@@ -247,19 +250,36 @@ private fun GameCard(game: GameEntity, onPlay: () -> Unit, onRename: () -> Unit,
 }
 
 @Composable
-private fun ProgressDialog(label: String, fraction: Float?, onCancel: () -> Unit) {
+private fun ProgressDialog(progress: ImportProgress, onCancel: () -> Unit) {
+    // Keep the screen on while copying, so the phone does not pause PCPlay.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    val fraction = progress.fraction
     AlertDialog(
         onDismissRequest = { },
         title = { Text("Working…") },
         text = {
             Column {
-                Text(label)
+                Text(progress.label)
                 Spacer(Modifier.height(12.dp))
                 if (fraction != null) {
                     LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${formatSize(progress.doneBytes)} of ${formatSize(progress.totalBytes)} · ${(fraction * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Big games take a few minutes. You can switch apps; PCPlay keeps copying and shows progress in the notification.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
