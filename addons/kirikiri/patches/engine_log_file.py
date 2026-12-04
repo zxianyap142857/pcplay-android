@@ -12,13 +12,20 @@ path = pathlib.Path(sys.argv[1]) / "cpp/core/log/TVPInitLog.cpp"
 src = path.read_text(encoding="utf-8")
 
 old_include = "#include <spdlog/sinks/android_sink.h>\n"
-new_include = old_include + "#include <spdlog/sinks/basic_file_sink.h>\n#include <cstdlib>\n"
+new_include = old_include + "#include <spdlog/sinks/basic_file_sink.h>\n#include <cstdlib>\n#include <cstdio>\n"
 old_body = "    spdlog::android_logger_mt(name, makeAndroidLogTag(name));\n"
 new_body = """    {
         auto logger = spdlog::android_logger_mt(name, makeAndroidLogTag(name));
         // PCPlay test builds: mirror the log into a file the add-on can show.
         const char *file = std::getenv("PCPLAY_KRKR2_LOG");
         if(file && *file) {
+            // Launch errors are printed to stderr, which Android discards.
+            static const bool stderrToFile = [file] {
+                if(std::freopen(file, "a", stderr))
+                    std::setvbuf(stderr, nullptr, _IONBF, 0);
+                return true;
+            }();
+            (void)stderrToFile;
             try {
                 logger->sinks().push_back(
                     std::make_shared<spdlog::sinks::basic_file_sink_mt>(file, false));
