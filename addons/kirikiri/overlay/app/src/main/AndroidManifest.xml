@@ -17,7 +17,7 @@
         <package android:name="io.github.zxianyap142857.pcplay.debug" />
     </queries>
 
-    <application android:label="@string/pcplay_addon_name" android:icon="@mipmap/ic_launcher"
+    <application android:name=".PcPlayAddonApp" android:label="@string/pcplay_addon_name" android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.KrKr2" android:allowBackup="false"
         android:usesCleartextTraffic="false">
 

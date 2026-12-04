@@ -59,6 +59,9 @@ public final class RunGameActivity extends AppCompatActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         buildUi();
+        if (showPreviousCrash()) {
+            return;
+        }
 
         final Uri folder;
         try {
@@ -255,6 +258,37 @@ public final class RunGameActivity extends AppCompatActivity {
         if (diagnosticsAllowed()) {
             logButton.setVisibility(View.VISIBLE);
         }
+    }
+
+    /** Test builds: if the add-on crashed last time, show that error once. */
+    private boolean showPreviousCrash() {
+        if (!diagnosticsAllowed()) {
+            return false;
+        }
+        File crash = new File(getFilesDir(), PcPlayAddonApp.CRASH_FILE);
+        if (!crash.isFile()) {
+            return false;
+        }
+        String text;
+        try {
+            text = new String(java.nio.file.Files.readAllBytes(crash.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            text = "Could not read the crash report.";
+        }
+        //noinspection ResultOfMethodCallIgnored
+        crash.delete();
+        heading.setText("The add-on crashed last time");
+        showError("Copy this report and send it to the developer. Tap Play in PCPlay again to retry.");
+        final String report = text;
+        logView.setText(report);
+        logButton.setText("Copy report");
+        logButton.setOnClickListener(v -> {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("KiriKiri add-on crash", report));
+            logButton.setText("Copied");
+        });
+        return true;
     }
 
     /** Only test (debug) builds show technical logs; release builds show plain messages. */

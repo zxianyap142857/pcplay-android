@@ -1,0 +1,43 @@
+package org.github.krkr2;
+
+import android.app.Application;
+import android.content.pm.ApplicationInfo;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Test builds only: if the add-on crashes, keep the error on the phone so the
+ * next launch can show it. Release builds record nothing.
+ * Part of the PCPlay KiriKiri add-on overlay.
+ */
+public final class PcPlayAddonApp extends Application {
+    static final String CRASH_FILE = "last-crash.txt";
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+            return;
+        }
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        final File file = new File(getFilesDir(), CRASH_FILE);
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                StringWriter sw = new StringWriter();
+                error.printStackTrace(new PrintWriter(sw));
+                String text = "Process: " + android.app.Application.getProcessName()
+                        + "\nThread: " + thread.getName() + "\n\n" + sw;
+                out.write(text.substring(0, Math.min(text.length(), 64_000)).getBytes(StandardCharsets.UTF_8));
+            } catch (Throwable ignored) {
+                // Never let crash recording cause a second crash.
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, error);
+            }
+        });
+    }
+}
