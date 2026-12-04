@@ -16,12 +16,21 @@ import java.nio.charset.StandardCharsets;
  */
 public final class PcPlayAddonApp extends Application {
     static final String CRASH_FILE = "last-crash.txt";
+    static final String ENGINE_LOG_FILE = "engine-log.txt";
 
     @Override
     public void onCreate() {
         super.onCreate();
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             return;
+        }
+        // The engine (patched in test builds) also writes its log to this file,
+        // because some phones hide app logs from logcat.
+        try {
+            android.system.Os.setenv("PCPLAY_KRKR2_LOG",
+                    new File(getFilesDir(), ENGINE_LOG_FILE).getPath(), true);
+        } catch (Exception ignored) {
+            // Diagnostics only.
         }
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         final File file = new File(getFilesDir(), CRASH_FILE);

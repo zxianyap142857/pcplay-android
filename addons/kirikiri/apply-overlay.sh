@@ -23,5 +23,8 @@ sed -i "s/applicationId 'org.github.krkr2'/applicationId 'io.github.zxianyap1428
 # 3. Version shown in Android settings.
 sed -i "s/versionName '\([^']*\)'/versionName '\1-pcplay1'/" "$gradle"
 
+# 4. Source patches (each checks that krkr2 still matches).
+python3 "$here/patches/engine_log_file.py" "$krkr2"
+
 grep -q "io.github.zxianyap142857.pcplay.kirikiri" "$gradle"
 echo "Overlay applied to $android"
