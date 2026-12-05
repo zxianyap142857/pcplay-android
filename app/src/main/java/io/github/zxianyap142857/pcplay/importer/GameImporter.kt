@@ -120,22 +120,43 @@ class GameImporter(
         requireFreeSpace(info.totalBytes)
         val id = UUID.randomUUID().toString()
         val target = File(gamesRoot, id)
+        // Copy into a hidden staging folder first, so a copy that is
+        // interrupted never looks like a finished game.
+        val staging = File(gamesRoot, ".staging-$id")
         try {
-            target.mkdirs()
+            staging.mkdirs()
             val tree = SafTree(resolver, info.treeUri)
             var done = 0L
             val buffer = ByteArray(BUFFER)
-            copyDir(tree, tree.rootDocumentId, target, 1, buffer) { n ->
+            copyDir(tree, tree.rootDocumentId, staging, 1, buffer) { n ->
                 done += n
                 if (done > ImportLimits.MAX_TOTAL_BYTES) throw UserFacingException("That game is too large.")
                 onProgress(ImportProgress("Copying to phone", done, info.totalBytes))
             }
-            val game = newInternalGame(id, info.title, target, "Copied to phone")
-            return game
+            if (!staging.renameTo(target)) throw UserFacingException("Could not finish copying the game.")
+            return newInternalGame(id, info.title, target, "Copied to phone")
         } catch (t: Throwable) {
             target.deleteRecursively()
             throw t
+        } finally {
+            staging.deleteRecursively()
         }
+    }
+
+    /**
+     * Deletes leftovers of imports that were interrupted (for example when the
+     * phone stopped the app): staging folders, and game folders that never
+     * made it into the library. Call only while no import is running.
+     */
+    suspend fun cleanUpInterrupted() {
+        val known = games.allLocalDirs().toSet()
+        gamesRoot.listFiles().orEmpty().forEach { dir ->
+            val leftover = dir.name.startsWith(".staging-") || (!dir.name.startsWith(".") && dir.name !in known)
+            if (leftover && isInside(gamesRoot, dir)) dir.deleteRecursively()
+        }
+        context.cacheDir.listFiles().orEmpty()
+            .filter { it.name.startsWith("import-") }
+            .forEach { it.delete() }
     }
 
     private suspend fun copyDir(

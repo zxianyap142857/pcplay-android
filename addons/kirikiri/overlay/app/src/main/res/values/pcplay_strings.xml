@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Name shown in Android settings and in PCPlay's add-on list. -->
+    <string name="pcplay_addon_name">PCPlay KiriKiri add-on</string>
+</resources>
