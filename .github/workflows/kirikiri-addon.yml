@@ -68,6 +68,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Keep downloaded Gradle/Maven packages between runs, so builds
+          # do not hit Maven Central's rate limit (HTTP 429) every time.
+          cache: gradle
+          cache-dependency-path: |
+            krkr2/**/*.gradle*
+            krkr2/**/gradle-wrapper.properties
 
       - uses: android-actions/setup-android@v3
         with:
