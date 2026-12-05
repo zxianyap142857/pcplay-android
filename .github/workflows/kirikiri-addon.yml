@@ -111,8 +111,17 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/vcpkg-bincache"
           export VCPKG_BINARY_SOURCES="clear;files,$RUNNER_TEMP/vcpkg-bincache,readwrite"
-          bash krkr2/platforms/android/gradlew -p krkr2/platforms/android --no-daemon --max-workers=4 \
-            "-Pkrkr2.androidAbis=$ABI" :app:assembleDebug
+          # Maven Central sometimes answers "429 Too Many Requests" to shared
+          # CI machines. Retry a few times; finished work is kept between tries.
+          for attempt in 1 2 3; do
+            if bash krkr2/platforms/android/gradlew -p krkr2/platforms/android --no-daemon --max-workers=4 \
+              "-Pkrkr2.androidAbis=$ABI" :app:assembleDebug; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "Build attempt $attempt failed; retrying in $((attempt * 90)) s"
+            sleep $((attempt * 90))
+          done
           mkdir -p out
           cp krkr2/platforms/android/app/build/outputs/apk/debug/app-debug.apk out/pcplay-kirikiri-addon-debug.apk
           cp krkr2/LICENSE out/KRKR2-LICENSE.txt
