@@ -4,7 +4,9 @@ On Android every game window is full screen. KiriKiri scripts still set
 desktop-only properties such as borderStyle, width or left at startup, and
 krkr2 throws "Invalid property in fullscreen" for each, which stops the game.
 On Android these setters now do nothing while full screen (as on a phone
-there is no window frame to change). Desktop builds keep the original check.
+there is no window frame to change). Showing a window (visible, showModal)
+is not geometry: on Android it always goes through, or the game window stays
+hidden and the screen stays black. Desktop builds keep the original check.
 Usage: python3 fullscreen_window.py <krkr2 checkout>
 """
 import pathlib
@@ -18,6 +20,7 @@ count = src.count(call)
 if count < 10:
     sys.exit(f"fullscreen_window.py: krkr2 changed, found {count} guard calls")
 
+ALWAYS_ALLOWED = {"SetVisible", "ShowModal"}
 out = []
 pos = 0
 for m in re.finditer(re.escape(call), src):
@@ -28,6 +31,15 @@ for m in re.finditer(re.escape(call), src):
     if not re.search(r"^void\s+tTJSNI_Window::", sig, re.M):
         sys.exit("fullscreen_window.py: guard found outside a void setter:\n" + sig[:120])
     out.append(src[pos:m.start()])
+    name = re.search(r"tTJSNI_Window::(\w+)\(", sig[sig.rfind("tTJSNI_Window::"):]).group(1)
+    if name in ALWAYS_ALLOWED:
+        out.append(
+            "#if !defined(__ANDROID__)\n"
+            "    FullScreenGuard();  // PCPlay: Android may always show windows.\n"
+            "#endif\n"
+        )
+        pos = m.end()
+        continue
     out.append(
         "#if defined(__ANDROID__)\n"
         "    // PCPlay: always full screen on Android; ignore window geometry.\n"
