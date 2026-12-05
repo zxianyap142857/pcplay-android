@@ -18,11 +18,13 @@ class PcPlayApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashRecorder.install(this)
-        graph = AppGraph(this)
+        graph = AppGraph(this, appScope)
         val crashed = CrashRecorder.hasCrash(this)
         appScope.launch {
             if (crashed) graph.audit.record(AuditType.CRASH_RECORDED, detail = "Details kept on this phone only")
             graph.audit.record(AuditType.APP_STARTED, detail = "Version ${BuildConfig.VERSION_NAME}")
+            // Remove half-finished copies left behind when an earlier import was interrupted.
+            if (!graph.imports.isRunning) graph.importer.cleanUpInterrupted()
         }
     }
 }

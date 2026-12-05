@@ -1,5 +1,6 @@
 package io.github.zxianyap142857.pcplay.plugins
 
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import io.github.zxianyap142857.pcplay.BuildConfig
 import io.github.zxianyap142857.pcplay.core.Engine
 import io.github.zxianyap142857.pcplay.core.PluginContract
@@ -59,6 +61,17 @@ class PluginRegistry(private val context: Context) {
     }
 
     fun findFor(family: PluginFamily): InstalledPlugin? = installed().firstOrNull { it.family == family && it.usable }
+
+    /**
+     * Start options for an add-on. On Android 14+ PCPlay shares its identity,
+     * so the add-on can check that PCPlay (and not another app) started it.
+     */
+    fun launchOptions(): Bundle? =
+        if (Build.VERSION.SDK_INT >= 34) {
+            ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
+        } else {
+            null
+        }
 
     /** Builds the launch intent and grants the add-on access to the game folder only. */
     fun buildLaunchIntent(plugin: InstalledPlugin, game: GameEntity, folderUri: Uri): Intent =

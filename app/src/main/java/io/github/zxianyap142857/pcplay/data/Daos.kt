@@ -15,6 +15,9 @@ interface GameDao {
     @Query("SELECT * FROM games WHERE id = :id")
     suspend fun get(id: String): GameEntity?
 
+    @Query("SELECT local_dir FROM games WHERE local_dir IS NOT NULL")
+    suspend fun allLocalDirs(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(game: GameEntity)
 
