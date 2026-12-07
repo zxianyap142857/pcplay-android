@@ -15,6 +15,8 @@ downloads it at the commit pinned in `krkr2.ref`, applies `overlay/`, and builds
 | `PcPlayLinks.java` | In the game process, opens the big files from PCPlay (read-only) and tells the engine which placeholder they stand for. |
 | `patches/linked_files.py` | Engine patch: reading a placeholder reads the real file from PCPlay instead. |
 | `RunGameActivity.java` | Shows progress, then starts krkr2's game screen on the copy. |
+| `PcPlayGameOptions.java` | Reads PCPlay's per-game profile (movie quality) and hands it to the engine. |
+| `patches/movie_quality.py` | Engine patch: big movies decode at half size and are enlarged (Fast), or decode at full size (Full quality). |
 
 ## How a game starts
 

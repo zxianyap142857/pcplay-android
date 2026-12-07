@@ -90,10 +90,12 @@ public final class RunGameActivity extends AppCompatActivity {
         heading.setText(title.isEmpty() ? "KiriKiri game" : title);
 
         final File target = GameMirror.folderFor(this, gameId);
-        worker.execute(() -> prepare(folder, target));
+        final String movieQuality = PcPlayGameOptions.movieQualityFrom(
+                intent.getStringExtra(PcPlayCaller.EXTRA_PROFILE_JSON));
+        worker.execute(() -> prepare(folder, target, movieQuality));
     }
 
-    private void prepare(Uri folder, File target) {
+    private void prepare(Uri folder, File target, String movieQuality) {
         try {
             GameMirror mirror = new GameMirror(this, folder, cancelled);
             GameMirror.Result prepared = mirror.sync(target, new GameMirror.Progress() {
@@ -144,7 +146,8 @@ public final class RunGameActivity extends AppCompatActivity {
                 gameStarted = true;
                 gameStartedAt = android.os.SystemClock.elapsedRealtime();
                 startActivity(new Intent(this, GameActivity.class)
-                        .putExtra(GameActivity.EXTRA_ARGUMENTS, argv));
+                        .putExtra(GameActivity.EXTRA_ARGUMENTS, argv)
+                        .putExtra(PcPlayGameOptions.EXTRA_MOVIE_QUALITY, movieQuality));
             });
         } catch (GameMirror.MirrorException userFacing) {
             fail(userFacing.getMessage());

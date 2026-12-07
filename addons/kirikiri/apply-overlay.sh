@@ -31,7 +31,7 @@ python3 "$here/patches/android_extra_windows.py" "$krkr2"
 python3 "$here/patches/test_diagnostics.py" "$krkr2"
 python3 "$here/patches/esc_button.py" "$krkr2"
 python3 "$here/patches/linked_files.py" "$krkr2"
-python3 "$here/patches/movie_layer_upscale.py" "$krkr2"
+python3 "$here/patches/movie_quality.py" "$krkr2"
 
 grep -q "io.github.zxianyap142857.pcplay.kirikiri" "$gradle"
 echo "Overlay applied to $android"

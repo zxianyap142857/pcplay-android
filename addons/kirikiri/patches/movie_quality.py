@@ -1,4 +1,4 @@
-"""Show half-size decoded movies at full size in layer mode.
+"""Movie quality for PCPlay: fast (half-size decoding, enlarged) or full.
 
 krkr2's video decoder (from Kodi) decodes big movies (more than 1400x720 at
 30 fps) at half size, which keeps 1080p movies smooth on phones. Overlay-mode
@@ -10,7 +10,11 @@ drops a 1080p60 movie to about 5 fps on a phone.
 This patch keeps the fast half-size decoding and doubles each frame while
 converting it to RGBA, with a cheap 2x bilinear filter (one average per new
 pixel), so the movie fills its layer at nearly the old speed.
-Usage: python3 movie_layer_upscale.py <krkr2 checkout>
+
+PCPlay's "Full quality" setting (environment variable PCPLAY_MOVIE_QUALITY
+set to "full" by the add-on) turns half-size decoding off instead: sharper,
+but much slower on phones.
+Usage: python3 movie_quality.py <krkr2 checkout>
 """
 import pathlib
 import sys
@@ -75,8 +79,24 @@ static void PcPlayUpscale2x(const uint32_t *in, int w, int h, uint32_t *out) {
 ]
 for old, new in edits:
     if src.count(old) != 1:
-        sys.exit("movie_layer_upscale.py: krkr2 changed, cannot find: "
+        sys.exit("movie_quality.py: krkr2 changed, cannot find: "
                  + old.strip()[:60])
     src = src.replace(old, new)
 path.write_text(src, encoding="utf-8")
 print("Patched", path)
+
+# Full quality: skip the half-size decoding hint.
+factory = pathlib.Path(sys.argv[1]) / "cpp/core/movie/ffmpeg/FactoryCodec.cpp"
+fsrc = factory.read_text(encoding="utf-8")
+old = '        options.m_keys.emplace_back("lowres", "1");\n'
+if fsrc.count(old) != 1:
+    sys.exit("movie_quality.py: krkr2 changed, cannot find the lowres hint")
+fsrc = fsrc.replace(old, """        // PCPlay: "Full quality" decodes big movies at full size.
+        const char *pcplayQuality = std::getenv("PCPLAY_MOVIE_QUALITY");
+        if(!(pcplayQuality && std::strcmp(pcplayQuality, "full") == 0))
+            options.m_keys.emplace_back("lowres", "1");
+""")
+if fsrc.count("#include <cstdlib>") == 0:
+    fsrc = "#include <cstdlib>\n#include <cstring>\n" + fsrc
+factory.write_text(fsrc, encoding="utf-8")
+print("Patched", factory)

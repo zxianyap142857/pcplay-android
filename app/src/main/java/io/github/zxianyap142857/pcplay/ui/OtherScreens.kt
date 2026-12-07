@@ -99,6 +99,8 @@ private val ADDONS = listOf(
 @Composable
 fun AddonsScreen(vm: LibraryViewModel, onBack: () -> Unit) {
     val installed by vm.plugins.collectAsStateWithLifecycle()
+    val defaultMovieQuality by vm.defaultMovieQuality.collectAsStateWithLifecycle()
+    var pickingQuality by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshPlugins() }
 
     Scaffold(
@@ -132,6 +134,11 @@ fun AddonsScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                             else -> "Installed (${match.label})"
                         }
                         Text(status, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                        if (addon.family == PluginFamily.KIRIKIRI) {
+                            TextButton(onClick = { pickingQuality = true }, modifier = Modifier.padding(top = 4.dp)) {
+                                Text("Default movie quality: ${defaultMovieQuality.label}")
+                            }
+                        }
                     }
                 }
             }
@@ -143,5 +150,14 @@ fun AddonsScreen(vm: LibraryViewModel, onBack: () -> Unit) {
                 )
             }
         }
+    }
+    if (pickingQuality) {
+        MovieQualityDialog(
+            title = "Default movie quality",
+            selected = defaultMovieQuality,
+            defaultQuality = null,
+            onPick = { it?.let(vm::setDefaultMovieQuality) },
+            onCancel = { pickingQuality = false },
+        )
     }
 }

@@ -30,7 +30,16 @@ In the add-on's `AndroidManifest.xml`:
 | `extra.GAME_ID` (String) | Launcher's id for the game; use it to keep saves apart |
 | `extra.GAME_TITLE` (String) | Display title |
 | `extra.ENGINE_ID` (String) | Detected engine, e.g. `kirikiri`, `siglus`, `unity` |
-| `extra.PROFILE_JSON` (String) | Per-game settings (resolution, text speed, Wine options) |
+| `extra.PROFILE_JSON` (String) | Per-game settings as a JSON object, with the launcher's defaults already filled in (see below) |
+
+### Profile keys
+
+Add-ons ignore keys they do not know, and treat a missing or unknown value as
+their own default.
+
+| Key | Values | Meaning |
+|---|---|---|
+| `movieQuality` | `fast` (default), `full` | `fast`: decode big movies at half size and enlarge them (smooth). `full`: decode at full size (sharp, slower). Set per game from the game's menu, with a default under Engine add-ons. |
 
 ## Trust
 
