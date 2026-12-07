@@ -126,9 +126,18 @@ public final class RunGameActivity extends AppCompatActivity {
                     + " in place from PCPlay");
             // Test builds: more detailed engine log and a frame-rate counter on
             // screen, to tell "nothing is drawn" apart from "the game is waiting".
+            // The folder itself, a data.xp3 in other letter case, an .exe with
+            // the game data built in, or a subfolder (see GameEntry).
+            String entry = GameEntry.find(game);
+            if (entry == null) {
+                fail("No KiriKiri game start was found in this folder: no data.xp3, no startup.tjs "
+                        + "and no game .exe with built-in data. If the game sits in a subfolder, "
+                        + "add that subfolder to PCPlay instead.");
+                return;
+            }
             String[] argv = diagnosticsAllowed()
-                    ? new String[]{"--game", game.getPath(), "--set=showfps=1", "--loglevel=debug"}
-                    : new String[]{"--game", game.getPath()};
+                    ? new String[]{"--game", entry, "--set=showfps=1", "--loglevel=debug"}
+                    : new String[]{"--game", entry};
             try {
                 EngineSettings.checkLaunch(argv);
             } catch (RuntimeException notAGame) {
