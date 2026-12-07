@@ -10,6 +10,8 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 
 /**
+ * Game process: hands the linked game files to the engine (all builds).
+ *
  * Test builds only: if the add-on crashes, keep the error on the phone so the
  * next launch can show it. Release builds record nothing.
  * Part of the PCPlay KiriKiri add-on overlay.
@@ -21,6 +23,11 @@ public final class PcPlayAddonApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // The game screen runs in its own process. Before the engine starts
+        // there, open the big game files it reads from PCPlay's folder.
+        if (Application.getProcessName().endsWith(":game")) {
+            PcPlayLinks.openForEngine(this);
+        }
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             return;
         }
