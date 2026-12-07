@@ -12,7 +12,7 @@ path = pathlib.Path(sys.argv[1]) / "cpp/core/log/TVPInitLog.cpp"
 src = path.read_text(encoding="utf-8")
 
 old_include = "#include <spdlog/sinks/android_sink.h>\n"
-new_include = old_include + "#include <spdlog/sinks/basic_file_sink.h>\n#include <cstdlib>\n#include <cstdio>\n"
+new_include = old_include + "#include <spdlog/sinks/basic_file_sink.h>\n#include <cstdlib>\n#include <cstdio>\n#include <chrono>\n"
 old_body = "    spdlog::android_logger_mt(name, makeAndroidLogTag(name));\n"
 new_body = """    {
         auto logger = spdlog::android_logger_mt(name, makeAndroidLogTag(name));
@@ -29,7 +29,14 @@ new_body = """    {
             try {
                 logger->sinks().push_back(
                     std::make_shared<spdlog::sinks::basic_file_sink_mt>(file, false));
-                logger->flush_on(spdlog::level::trace);
+                // Writing every line at once slows skip mode to a crawl:
+                // flush warnings and errors at once, the rest every second.
+                logger->flush_on(spdlog::level::warn);
+                static const bool periodicFlush = [] {
+                    spdlog::flush_every(std::chrono::seconds(1));
+                    return true;
+                }();
+                (void)periodicFlush;
             } catch(...) {
                 // Logging must never stop the game.
             }

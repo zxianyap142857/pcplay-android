@@ -119,7 +119,7 @@ public final class RunGameActivity extends AppCompatActivity {
             // Test builds: more detailed engine log and a frame-rate counter on
             // screen, to tell "nothing is drawn" apart from "the game is waiting".
             String[] argv = diagnosticsAllowed()
-                    ? new String[]{"--game", game.getPath(), "--set=showfps=1", "--loglevel=debug"}
+                    ? new String[]{"--game", game.getPath(), "--set=showfps=1"}
                     : new String[]{"--game", game.getPath()};
             try {
                 EngineSettings.checkLaunch(argv);
