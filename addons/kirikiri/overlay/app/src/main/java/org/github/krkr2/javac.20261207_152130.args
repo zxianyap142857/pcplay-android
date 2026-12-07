@@ -1,0 +1,5 @@
+-d
+/tmp/dg
+-cp
+/dev/null
+Diagnostics.java

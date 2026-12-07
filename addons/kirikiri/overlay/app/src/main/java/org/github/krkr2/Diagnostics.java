@@ -78,18 +78,44 @@ final class Diagnostics {
             for (int r; n < data.length && (r = in.read(data, n, data.length - n)) > 0; ) {
                 n += r;
             }
+            // Pull the readable strings out of the crash record.
+            java.util.List<String> strings = new java.util.ArrayList<>();
             StringBuilder run = new StringBuilder();
-            int lines = 0;
-            for (int i = 0; i < n && lines < 400; i++) {
-                char c = (char) (data[i] & 0xff);
+            for (int i = 0; i <= n; i++) {
+                char c = i < n ? (char) (data[i] & 0xff) : 0;
                 if (c >= 0x20 && c < 0x7f) {
                     run.append(c);
                 } else {
                     if (run.length() >= 6) {
-                        sb.append("  ").append(run).append('\n');
-                        lines++;
+                        strings.add(run.toString());
                     }
                     run.setLength(0);
+                }
+            }
+            // The header (device, signal, abort message) comes first.
+            int lines = 0;
+            for (int i = 0; i < strings.size() && i < 12; i++, lines++) {
+                sb.append("  ").append(strings.get(i)).append('\n');
+            }
+            // Then every frame inside the add-on's own libraries (engine code),
+            // with the function name on the line before it. These say where
+            // the game crashed; Android's own threads are left out.
+            sb.append("  -- frames in the add-on's own code --\n");
+            int ownFrames = 0;
+            for (int i = 12; i < strings.size() && ownFrames < 120; i++) {
+                String line = strings.get(i);
+                if (line.contains("/data/app/") && line.contains(".so")) {
+                    if (i > 0 && !strings.get(i - 1).contains("/data/app/")) {
+                        sb.append("  ").append(strings.get(i - 1)).append('\n');
+                    }
+                    sb.append("  ").append(line).append('\n');
+                    ownFrames++;
+                }
+            }
+            if (ownFrames == 0) {
+                sb.append("  (none found; showing the start of the record)\n");
+                for (int i = 12; i < strings.size() && lines < 400; i++, lines++) {
+                    sb.append("  ").append(strings.get(i)).append('\n');
                 }
             }
         } catch (Exception e) {
