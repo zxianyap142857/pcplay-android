@@ -300,7 +300,9 @@ private fun ChooseModeDialog(info: FolderInfo, onInPlace: () -> Unit, onCopy: ()
                     Text("This engine already runs in JoiPlay. You can still add it to keep your library in one place.")
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Play in place keeps the files where they are. Copy to phone is faster and keeps working after a USB drive is unplugged.")
+                Text("Play in place keeps the files where they are and uses no extra space. Copy to phone keeps working after a USB drive is unplugged, but uses another ${formatSize(info.totalBytes)}.")
+                Spacer(Modifier.height(8.dp))
+                Text("If the game is already on this phone, choose Play in place, or delete the original folder after copying.")
             }
         },
         confirmButton = {

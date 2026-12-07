@@ -11,7 +11,9 @@ downloads it at the commit pinned in `krkr2.ref`, applies `overlay/`, and builds
 |---|---|
 | `overlay/app/src/main/AndroidManifest.xml` | Declares the add-on (`RUN_GAME`, family `kirikiri`, contract 1). No internet, no storage permission, no home-screen icon. |
 | `PcPlayCaller.java` | Checks that the request comes from PCPlay before touching any file. |
-| `GameMirror.java` | Keeps a working copy of the game in the add-on's private storage. |
+| `GameMirror.java` | Prepares the game folder in the add-on's storage: copies small files, puts space-free placeholders for big ones. |
+| `PcPlayLinks.java` | In the game process, opens the big files from PCPlay (read-only) and tells the engine which placeholder they stand for. |
+| `patches/linked_files.py` | Engine patch: reading a placeholder reads the real file from PCPlay instead. |
 | `RunGameActivity.java` | Shows progress, then starts krkr2's game screen on the copy. |
 
 ## How a game starts
@@ -21,17 +23,23 @@ downloads it at the commit pinned in `krkr2.ref`, applies `overlay/`, and builds
    - Android 14+: Android tells the add-on which app started it (PCPlay opts in).
    - Older Android: the referrer, plus the folder access grant, which only PCPlay can give.
    - Release builds also require PCPlay to be signed with the same key.
-3. The engine reads games through normal file paths, so the add-on copies the
-   game into its own storage the first time. Later launches copy only new or
-   changed files, so they start quickly.
-4. Save data is written inside that copy and is never deleted by a later sync.
-   **Clearing the add-on's storage in Android settings deletes the saves too.**
+3. The engine finds games through normal file paths, so the add-on makes a
+   game folder in its own storage:
+   - Small files (scripts, settings, anything under 1 MB) are copied.
+   - Big `.xp3` archives, videos and music get an empty placeholder of the same
+     size that uses no space. While the game runs, the engine reads those files
+     straight from where PCPlay keeps them (read-only).
+   Later launches copy only new or changed small files, so they start quickly.
+4. Save data is written inside the add-on's folder and is never deleted by a
+   later sync. **Clearing the add-on's storage in Android settings deletes the
+   saves too.**
 
 ## Space
 
-Each game is stored twice: once where PCPlay keeps it and once in the add-on.
-The add-on refuses to start a copy when the phone would drop below 256 MB free.
-Reading games directly without a copy is a planned follow-up.
+A game is stored once, where PCPlay keeps it. The add-on only adds the small
+files and the saves, usually a few MB. Full copies made by older add-on
+versions are turned into placeholders on the next launch, which frees that
+space. The add-on refuses to copy when the phone would drop below 256 MB free.
 
 ## Updating krkr2
 

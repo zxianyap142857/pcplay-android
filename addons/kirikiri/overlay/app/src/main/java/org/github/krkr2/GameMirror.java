@@ -4,7 +4,10 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.os.StatFs;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 
@@ -12,21 +15,32 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Keeps a working copy of a game folder in the add-on's private storage,
- * because the KiriKiri engine reads games through ordinary file paths.
+ * Prepares a game folder in the add-on's private storage, because the
+ * KiriKiri engine finds games through ordinary file paths.
  *
- * The first launch copies the whole game. Later launches only copy files that
- * are new or changed. Files that exist only in the copy (the game's save data)
- * are never deleted. Part of the PCPlay KiriKiri add-on overlay.
+ * Big game data files (.xp3 archives, videos, music) are not copied. Each one
+ * gets an empty placeholder of the same size that uses no space on the phone,
+ * and the engine reads the real file from where PCPlay keeps it (see
+ * {@link PcPlayLinks}). Only small files (scripts, settings) are copied, so a
+ * game no longer takes twice its size.
+ *
+ * Later launches only copy files that are new or changed. Files that exist
+ * only here (the game's save data) are never deleted. Part of the PCPlay
+ * KiriKiri add-on overlay.
  */
 final class GameMirror {
     static final int MAX_FILES = 200_000;
@@ -34,6 +48,12 @@ final class GameMirror {
     static final long MAX_TOTAL_BYTES = 64L << 30; // 64 GiB
     private static final long FREE_SPACE_MARGIN = 256L << 20; // 256 MiB
     private static final int MAX_NAME_CHARS = 255;
+    /** Files at least this big, of a read-only kind, are read in place instead of copied. */
+    static final long LINK_MIN_BYTES = 1L << 20; // 1 MiB, same limit as the engine patch
+    /** Game data the engine only reads. Save data and settings are always copied. */
+    private static final Set<String> LINK_EXTENSIONS = Collections.unmodifiableSet(new HashSet<>(java.util.Arrays.asList(
+            "xp3", "ogg", "opus", "wav", "mp3", "m4a", "flac",
+            "mpg", "mpeg", "wmv", "mp4", "m4v", "webm", "ogv", "avi", "mkv", "amv")));
 
     interface Progress {
         void onScan(int files);
@@ -44,6 +64,30 @@ final class GameMirror {
     static final class MirrorException extends IOException {
         MirrorException(String message) {
             super(message);
+        }
+    }
+
+    /** A big file the engine reads from PCPlay's folder through a placeholder. */
+    static final class Linked {
+        final String documentId;
+        final String relativePath;
+        final long size;
+
+        Linked(String documentId, String relativePath, long size) {
+            this.documentId = documentId;
+            this.relativePath = relativePath;
+            this.size = size;
+        }
+    }
+
+    /** The prepared folder, and the files in it that are placeholders. */
+    static final class Result {
+        final File folder;
+        final List<Linked> linked;
+
+        Result(File folder, List<Linked> linked) {
+            this.folder = folder;
+            this.linked = linked;
         }
     }
 
@@ -102,24 +146,47 @@ final class GameMirror {
                 && name.indexOf('/') < 0 && name.indexOf('\\') < 0 && name.indexOf('\0') < 0;
     }
 
-    /** Brings [target] up to date with the game folder and returns it. */
-    File sync(File target, Progress progress) throws IOException {
+    /** Brings [target] up to date with the game folder. */
+    Result sync(File target, Progress progress) throws IOException {
         List<Entry> files = scan(progress);
 
         File canonicalTarget = target.getCanonicalFile();
+        if (!canonicalTarget.isDirectory() && !canonicalTarget.mkdirs()) {
+            throw new MirrorException("The add-on could not create its game folder.");
+        }
+
+        // 1. Big read-only files: placeholders. This also turns full copies
+        //    made by older add-on versions into placeholders, freeing that space.
+        List<Linked> linked = new ArrayList<>();
+        List<Entry> toCopy = new ArrayList<>();
+        boolean sparseWorks = true;
+        for (Entry entry : files) {
+            checkCancelled();
+            if (!sparseWorks || !linkable(entry) || !readableInPlace(entry)) {
+                toCopy.add(entry);
+                continue;
+            }
+            File dest = inside(canonicalTarget, entry.relativePath);
+            if (!isPlaceholderFor(dest, entry) && !makePlaceholder(dest, entry)) {
+                // This storage cannot hold empty placeholders; copy instead.
+                sparseWorks = false;
+                toCopy.add(entry);
+                continue;
+            }
+            linked.add(new Linked(entry.documentId, entry.relativePath, entry.size));
+        }
+
+        // 2. Everything else: copy what is new or changed.
         List<Entry> needed = new ArrayList<>();
         long neededBytes = 0;
-        for (Entry entry : files) {
+        for (Entry entry : toCopy) {
             File dest = inside(canonicalTarget, entry.relativePath);
-            if (!upToDate(dest, entry)) {
+            if (!upToDate(dest, entry) || isPlaceholderFor(dest, entry)) {
                 needed.add(entry);
                 neededBytes += Math.max(0, entry.size);
             }
         }
 
-        if (!canonicalTarget.isDirectory() && !canonicalTarget.mkdirs()) {
-            throw new MirrorException("The add-on could not create its game folder.");
-        }
         long free = new StatFs(canonicalTarget.getPath()).getAvailableBytes();
         if (neededBytes + FREE_SPACE_MARGIN > free) {
             throw new MirrorException(String.format(
@@ -172,7 +239,78 @@ final class GameMirror {
             }
         }
         progress.onCopy(neededBytes, neededBytes, "");
-        return canonicalTarget;
+        return new Result(canonicalTarget, linked);
+    }
+
+    /** True for a big file of a kind the engine only reads (not save data). */
+    private static boolean linkable(Entry entry) {
+        if (entry.size < LINK_MIN_BYTES) {
+            return false;
+        }
+        String lower = entry.relativePath.toLowerCase(Locale.ROOT);
+        for (String part : lower.split("/")) {
+            if (part.startsWith("savedata")) {
+                return false;
+            }
+        }
+        int dot = lower.lastIndexOf('.');
+        return dot >= 0 && LINK_EXTENSIONS.contains(lower.substring(dot + 1));
+    }
+
+    /** True when PCPlay hands this file over as a plain, seekable file of the expected size. */
+    private boolean readableInPlace(Entry entry) {
+        Uri doc = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.documentId);
+        try (ParcelFileDescriptor pfd = resolver.openFileDescriptor(doc, "r")) {
+            return pfd != null && pfd.getStatSize() == entry.size;
+        } catch (IOException | RuntimeException notReadable) {
+            return false;
+        }
+    }
+
+    /** True when [dest] is already an empty placeholder for [entry]. */
+    private static boolean isPlaceholderFor(File dest, Entry entry) {
+        return dest.isFile() && dest.length() == entry.size
+                && allocatedBytes(dest) < entry.size / 2
+                && (entry.lastModified <= 0 || Math.abs(dest.lastModified() - entry.lastModified) < 2000);
+    }
+
+    /** Disk space a file really uses (placeholders use almost none). */
+    static long allocatedBytes(File file) {
+        try {
+            return Os.stat(file.getPath()).st_blocks * 512L;
+        } catch (ErrnoException e) {
+            return Long.MAX_VALUE;
+        }
+    }
+
+    /**
+     * Replaces [dest] with an empty file of the right size that uses no disk
+     * space. Returns false if this storage does not support that.
+     */
+    private static boolean makePlaceholder(File dest, Entry entry) throws IOException {
+        File parent = dest.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new MirrorException("The add-on could not create a folder for " + entry.relativePath);
+        }
+        File part = new File(parent, dest.getName() + ".pcplay-part");
+        try (RandomAccessFile raf = new RandomAccessFile(part, "rw")) {
+            raf.setLength(entry.size);
+        }
+        if (allocatedBytes(part) >= entry.size / 2) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            return false;
+        }
+        if (entry.lastModified > 0) {
+            //noinspection ResultOfMethodCallIgnored
+            part.setLastModified(entry.lastModified);
+        }
+        if (!part.renameTo(dest)) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            throw new MirrorException("Could not save " + entry.relativePath);
+        }
+        return true;
     }
 
     private List<Entry> scan(Progress progress) throws IOException {
@@ -246,7 +384,7 @@ final class GameMirror {
     }
 
     /** Resolves a relative path and refuses anything that would leave [root]. */
-    private static File inside(File root, String relativePath) throws IOException {
+    static File inside(File root, String relativePath) throws IOException {
         File file = root;
         for (String part : relativePath.split("/")) {
             if (!validName(part)) {

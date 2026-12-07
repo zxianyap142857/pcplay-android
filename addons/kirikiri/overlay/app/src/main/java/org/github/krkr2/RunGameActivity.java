@@ -29,8 +29,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Entry point for the PCPlay launcher (add-on contract version 1).
  *
  * 1. Checks that PCPlay sent the request.
- * 2. Brings the add-on's private copy of the game up to date.
- * 3. Starts krkr2's GameActivity on that copy.
+ * 2. Brings the add-on's game folder up to date: small files are copied,
+ *    big ones are read from PCPlay's folder (see GameMirror, PcPlayLinks).
+ * 3. Starts krkr2's GameActivity on that folder.
  *
  * Part of the PCPlay KiriKiri add-on overlay.
  */
@@ -95,7 +96,7 @@ public final class RunGameActivity extends AppCompatActivity {
     private void prepare(Uri folder, File target) {
         try {
             GameMirror mirror = new GameMirror(this, folder, cancelled);
-            File game = mirror.sync(target, new GameMirror.Progress() {
+            GameMirror.Result prepared = mirror.sync(target, new GameMirror.Progress() {
                 private long lastPost;
 
                 @Override
@@ -111,11 +112,16 @@ public final class RunGameActivity extends AppCompatActivity {
                     }
                     lastPost = now;
                     int percent = (int) Math.min(100, copied * 100 / total);
-                    post("Copying game files (first launch or after an update). Keep this screen open.\n"
+                    post("Copying small game files (first launch or after an update). Keep this screen open.\n"
                             + GameMirror.readable(copied) + " of " + GameMirror.readable(total)
                             + " · " + percent + "%", percent);
                 }
             });
+            File game = prepared.folder;
+            // The game process reads this to open the big files in place.
+            PcPlayLinks.writeSession(this, folder, prepared);
+            Log.i(TAG, "Game prepared; reading " + GameMirror.readable(PcPlayLinks.linkedBytes(prepared.linked))
+                    + " in place from PCPlay");
             // Test builds: more detailed engine log and a frame-rate counter on
             // screen, to tell "nothing is drawn" apart from "the game is waiting".
             String[] argv = diagnosticsAllowed()
