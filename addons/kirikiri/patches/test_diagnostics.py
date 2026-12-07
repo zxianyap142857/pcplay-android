@@ -42,6 +42,15 @@ patch("cpp/core/tjs2/tjsError.cpp", [
                          Msg.AsStdString().c_str());
     }
 """),
+    ("    void TJS_eTJSError(const ttstr &msg) { throw eTJSError(msg); }\n",
+     """    void TJS_eTJSError(const ttstr &msg) {
+        static const bool enabled = std::getenv("PCPLAY_KRKR2_LOG") != nullptr;
+        if(enabled)
+            std::fprintf(stderr, "[pcplay] TJS error: %s\\n",
+                         msg.AsStdString().c_str());
+        throw eTJSError(msg);
+    }
+"""),
 ])
 
 patch("cpp/plugins/psbfile/types/PimgType.cpp", [
