@@ -24,6 +24,7 @@ downloads it at the commit pinned in `krkr2.ref`, applies `overlay/`, and builds
 | `patches/preload_fstat.py` | Engine patch: the built-in `fstat.dll` functions (`Storages.isExistentDirectory`, `dirlist`, ...) are available to every game without `Plugins.link`, as in KiriKiri Z builds. |
 | `patches/win32dialog_compat.py` | Engine patch: `WIN32Dialog.messageBox` takes the real plugin's form (window, text, caption, `MB_*`), shows matching buttons and returns `ID*`. |
 | `patches/regexp_hex_escape.py` | Engine patch: `\xHHHH` in RegExp patterns means the character U+HHHH (Oniguruma read it as a raw byte and failed with "too short multibyte code string"). |
+| `patches/glitch_effect_stub.py` | Engine patch: a built-in `GlitchEffect.dll` whose `Layer.glitchCopy` draws the picture without the glitch distortion, so games that use the Windows plugin (for example 犯罪边界) do not stop with `Member "glitchCopy" does not exist`. |
 
 ## How a game starts
 
