@@ -191,3 +191,10 @@ patch("cpp/core/base/impl/SystemImpl.cpp", [
             result->Clear();
 """),
 ])
+
+# Say why an archive could not be opened, not only which one.
+patch("cpp/core/base/impl/StorageImpl.cpp", [
+    ('        G_CoreLog.error("Error opening archive {}", localname.toString());\n',
+     '        G_CoreLog.error("Error opening archive {}: {}", localname.toString(),\n'
+     '                        e.getMessage().AsStdString());\n'),
+])
