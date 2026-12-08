@@ -10,6 +10,7 @@
    log alone. At most 1500 lines per run.
 3. Start-up probe: storage names the scripts check, registry reads and
    message-box text, so a game that quits without a window can be traced.
+4. Taps: which layer each tap reaches, to trace screens that ignore taps.
 Usage: python3 test_diagnostics.py <krkr2 checkout>
 """
 import pathlib
@@ -198,4 +199,46 @@ patch("cpp/core/base/impl/StorageImpl.cpp", [
     ('        G_CoreLog.error("Error opening archive {}", localname.toString());\n',
      '        G_CoreLog.error("Error opening archive {}: {}", localname.toString(),\n'
      '                        e.getMessage().AsStdString());\n'),
+])
+
+# Taps: which layer each tap reaches, and the front-most layer at that point
+# even if it is disabled (a modal layer or dialog can block the rest). Names,
+# positions and sizes only. At most 80 lines per run.
+patch("cpp/core/visual/LayerManager.cpp", [
+    ('#include "DebugIntf.h"\n',
+     '#include "DebugIntf.h"\n#include <cstdio>\n#include <cstdlib>\n'
+     """
+// PCPlay test builds: tap trace (see patches/test_diagnostics.py).
+static bool PcPlayTapTake() {
+    static const bool on = std::getenv("PCPLAY_KRKR2_LOG") != nullptr;
+    static int left = 80;
+    return on && left-- > 0;
+}
+static void PcPlayTapLayer(const char *what, tTJSNI_BaseLayer *l) {
+    if(!l) {
+        std::fprintf(stderr, "[pcplay]   %s: none\\n", what);
+        return;
+    }
+    std::fprintf(stderr,
+                 "[pcplay]   %s: '%s' at %d,%d size %ux%u visible=%d "
+                 "enabled=%d modal-blocked=%d\\n",
+                 what, l->GetName().AsStdString().c_str(), (int)l->GetLeft(),
+                 (int)l->GetTop(), (unsigned)l->GetWidth(),
+                 (unsigned)l->GetHeight(), l->GetVisible() ? 1 : 0,
+                 l->GetEnabled() ? 1 : 0, l->IsDisabledByMode() ? 1 : 0);
+}
+"""),
+    ("""    PrimaryMouseMove(x, y, flags);
+    tTJSNI_BaseLayer *l =
+        CaptureOwner ? CaptureOwner : GetMostFrontChildAt(x, y);
+""",
+     """    PrimaryMouseMove(x, y, flags);
+    tTJSNI_BaseLayer *l =
+        CaptureOwner ? CaptureOwner : GetMostFrontChildAt(x, y);
+    if(PcPlayTapTake()) {
+        std::fprintf(stderr, "[pcplay] tap at %d,%d\\n", (int)x, (int)y);
+        PcPlayTapLayer("goes to", l);
+        PcPlayTapLayer("front-most", GetMostFrontChildAt(x, y, nullptr, true));
+    }
+"""),
 ])
