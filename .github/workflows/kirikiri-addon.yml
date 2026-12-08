@@ -13,10 +13,12 @@ on:
     paths:
       - 'addons/kirikiri/**'
       - '.github/workflows/kirikiri-addon.yml'
+      - 'scripts/sign-test-apk.sh'
   pull_request:
     paths:
       - 'addons/kirikiri/**'
       - '.github/workflows/kirikiri-addon.yml'
+      - 'scripts/sign-test-apk.sh'
   workflow_dispatch:
 
 permissions:
@@ -126,6 +128,12 @@ jobs:
           cp krkr2/platforms/android/app/build/outputs/apk/debug/app-debug.apk out/pcplay-kirikiri-addon-debug.apk
           cp krkr2/LICENSE out/KRKR2-LICENSE.txt
           cp addons/kirikiri/README.md out/README.md
+
+      - name: Sign add-on APK with the fixed test key
+        env:
+          PCPLAY_TEST_KEYSTORE_BASE64: ${{ secrets.PCPLAY_TEST_KEYSTORE_BASE64 }}
+          PCPLAY_TEST_KEYSTORE_PASSWORD: ${{ secrets.PCPLAY_TEST_KEYSTORE_PASSWORD }}
+        run: bash scripts/sign-test-apk.sh out/pcplay-kirikiri-addon-debug.apk
 
       - name: Save compiled engine libraries
         if: always() && steps.libcache.outputs.cache-hit != 'true'

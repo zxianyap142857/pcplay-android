@@ -36,6 +36,15 @@ jobs:
       - name: Build test APK (debug)
         run: ./gradlew --no-daemon :app:assembleDebug
 
+      - name: Sign test APK with the fixed test key
+        env:
+          PCPLAY_TEST_KEYSTORE_BASE64: ${{ secrets.PCPLAY_TEST_KEYSTORE_BASE64 }}
+          PCPLAY_TEST_KEYSTORE_PASSWORD: ${{ secrets.PCPLAY_TEST_KEYSTORE_PASSWORD }}
+        run: |
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            bash scripts/sign-test-apk.sh "$apk"
+          done
+
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
