@@ -14,11 +14,13 @@ on:
       - 'addons/kirikiri/**'
       - '.github/workflows/kirikiri-addon.yml'
       - 'scripts/sign-test-apk.sh'
+      - 'scripts/maven-mirror.init.gradle'
   pull_request:
     paths:
       - 'addons/kirikiri/**'
       - '.github/workflows/kirikiri-addon.yml'
       - 'scripts/sign-test-apk.sh'
+      - 'scripts/maven-mirror.init.gradle'
   workflow_dispatch:
 
 permissions:
@@ -114,9 +116,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/vcpkg-bincache"
           export VCPKG_BINARY_SOURCES="clear;files,$RUNNER_TEMP/vcpkg-bincache,readwrite"
           # Maven Central sometimes answers "429 Too Many Requests" to shared
-          # CI machines. Retry a few times; finished work is kept between tries.
+          # CI machines. The init script downloads from Google's mirror of it
+          # first, and we still retry a few times; finished work is kept.
           for attempt in 1 2 3; do
             if bash krkr2/platforms/android/gradlew -p krkr2/platforms/android --no-daemon --max-workers=4 \
+              --init-script "$GITHUB_WORKSPACE/scripts/maven-mirror.init.gradle" \
               "-Pkrkr2.androidAbis=$ABI" :app:assembleDebug; then
               break
             fi
