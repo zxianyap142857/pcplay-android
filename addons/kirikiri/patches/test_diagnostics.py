@@ -159,7 +159,8 @@ patch("cpp/core/base/StorageIntf.cpp", [
 }""",
      """bool TVPIsExistentStorage(const ttstr &name) {
     const bool found = !TVPGetPlacedPath(name).IsEmpty();
-    if(PcPlayProbeTake())
+    // Skip in-archive names: the image loader asks for every extension.
+    if(!TJS_strchr(name.c_str(), TJS_W('>')) && PcPlayProbeTake())
         std::fprintf(stderr, "[pcplay] exists? %s -> %s\\n",
                      name.AsStdString().c_str(), found ? "yes" : "no");
     return found;
