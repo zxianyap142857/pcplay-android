@@ -60,6 +60,29 @@ final class GameEntry {
         return exe;
     }
 
+    /**
+     * True when the game ships a .tpm plugin next to its start. Those are
+     * Windows-only, and usually decrypt the game's archives.
+     */
+    static boolean hasWindowsDataPlugin(File root, String entry) {
+        File start = new File(entry);
+        File dir = start.isDirectory() ? start : start.getParentFile();
+        return hasTpm(root) || (dir != null && !dir.equals(root) && hasTpm(dir));
+    }
+
+    private static boolean hasTpm(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return false;
+        }
+        for (File f : files) {
+            if (f.isFile() && f.getName().toLowerCase(Locale.ROOT).endsWith(".tpm")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isGameExeName(String fileName) {
         String name = fileName.toLowerCase(Locale.ROOT);
         return name.endsWith(".exe") && !name.startsWith("unins");

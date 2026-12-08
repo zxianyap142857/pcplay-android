@@ -54,6 +54,8 @@ public final class RunGameActivity extends AppCompatActivity {
 
     /** Set once krkr2's game screen was started from here. */
     private boolean gameStarted;
+    /** The game has a Windows-only .tpm plugin (set before the game starts). */
+    private volatile boolean windowsDataPlugin;
     private long gameStartedAt;
 
     @Override
@@ -135,6 +137,7 @@ public final class RunGameActivity extends AppCompatActivity {
                         + "add that subfolder to PCPlay instead.");
                 return;
             }
+            windowsDataPlugin = GameEntry.hasWindowsDataPlugin(game, entry);
             // Some games compare System.exeName with their own .exe.
             File exe = GameEntry.gameExe(game, entry);
             String exePath = exe == null ? null : exe.getPath();
@@ -185,7 +188,12 @@ public final class RunGameActivity extends AppCompatActivity {
         gameStarted = false;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         long seconds = (android.os.SystemClock.elapsedRealtime() - gameStartedAt) / 1000;
-        if (seconds < 20) {
+        if (seconds < 20 && windowsDataPlugin) {
+            showError("The game closed right after it started. It uses a Windows-only plugin "
+                    + "(a .tpm file) that usually decrypts its game data, so it cannot run "
+                    + "on Android."
+                    + (diagnosticsAllowed() ? " Tap \"Show log\" if you want to check." : ""));
+        } else if (seconds < 20) {
             showError("The game closed right after it started. The engine may not support "
                     + "something this game needs."
                     + (diagnosticsAllowed() ? " Tap \"Show log\" and send the log to the developer." : ""));

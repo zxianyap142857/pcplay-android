@@ -19,6 +19,11 @@ downloads it at the commit pinned in `krkr2.ref`, applies `overlay/`, and builds
 | `PcPlayGameOptions.java` | Reads PCPlay's per-game profile (movie quality) and hands it to the engine. |
 | `patches/movie_quality.py` | Engine patch: big movies decode at half size and are enlarged (Fast), or decode at full size (Full quality). |
 | `patches/game_exe.py` | Engine patch: `System.exeName` reports the game's own `.exe` (picked by `GameEntry`), since some games refuse to start otherwise. Test builds also write `game-files.txt` (folder names and sizes only) for the log. |
+| `patches/window_ex_compat.py` | Engine patch: `System.getMonitorInfo` reports the phone screen, and `Window.maximized`/`minimized` exist (false), for games with a resizable-window script. |
+| `patches/local_name_case.py` | Engine patch: finds game files whose names differ in letter case (e.g. `Data.xp3`); the engine's case-insensitive lookup stopped at `/data`, which Android apps cannot list. |
+| `patches/preload_fstat.py` | Engine patch: the built-in `fstat.dll` functions (`Storages.isExistentDirectory`, `dirlist`, ...) are available to every game without `Plugins.link`, as in KiriKiri Z builds. |
+| `patches/win32dialog_compat.py` | Engine patch: `WIN32Dialog.messageBox` takes the real plugin's form (window, text, caption, `MB_*`), shows matching buttons and returns `ID*`. |
+| `patches/regexp_hex_escape.py` | Engine patch: `\xHHHH` in RegExp patterns means the character U+HHHH (Oniguruma read it as a raw byte and failed with "too short multibyte code string"). |
 
 ## How a game starts
 

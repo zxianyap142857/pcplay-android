@@ -159,7 +159,8 @@ patch("cpp/core/base/StorageIntf.cpp", [
 }""",
      """bool TVPIsExistentStorage(const ttstr &name) {
     const bool found = !TVPGetPlacedPath(name).IsEmpty();
-    if(PcPlayProbeTake())
+    // Skip in-archive names: the image loader asks for every extension.
+    if(!TJS_strchr(name.c_str(), TJS_W('>')) && PcPlayProbeTake())
         std::fprintf(stderr, "[pcplay] exists? %s -> %s\\n",
                      name.AsStdString().c_str(), found ? "yes" : "no");
     return found;
@@ -190,4 +191,11 @@ patch("cpp/core/base/impl/SystemImpl.cpp", [
         if(result)
             result->Clear();
 """),
+])
+
+# Say why an archive could not be opened, not only which one.
+patch("cpp/core/base/impl/StorageImpl.cpp", [
+    ('        G_CoreLog.error("Error opening archive {}", localname.toString());\n',
+     '        G_CoreLog.error("Error opening archive {}: {}", localname.toString(),\n'
+     '                        e.getMessage().AsStdString());\n'),
 ])

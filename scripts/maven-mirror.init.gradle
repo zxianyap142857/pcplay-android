@@ -1,0 +1,23 @@
+// Gradle init script for CI builds of the KiriKiri add-on.
+// Maven Central often answers "429 Too Many Requests" to shared GitHub
+// runners. This puts Google's public mirror of Maven Central first, so most
+// downloads come from there. Android packages still come from google().
+// It only adds a download source; it holds no keys or secrets.
+def pcplayMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def addMirror = { handler ->
+    handler.maven {
+        name = 'MavenCentralGoogleMirror'
+        url = pcplayMirror
+        content {
+            excludeGroupByRegex 'androidx\\..*'
+            excludeGroupByRegex 'com\\.android\\..*'
+            excludeGroupByRegex 'com\\.google\\.android\\..*'
+        }
+    }
+}
+
+beforeSettings { settings ->
+    addMirror(settings.pluginManagement.repositories)
+    addMirror(settings.dependencyResolutionManagement.repositories)
+}

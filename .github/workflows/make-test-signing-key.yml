@@ -1,0 +1,52 @@
+name: Make test signing key
+
+# Run once from the Actions tab ("Run workflow"). It creates a signing key for
+# test builds and offers it as a download that is deleted after one day. Put
+# the two values in Settings > Secrets and variables > Actions:
+#   PCPLAY_TEST_KEYSTORE_BASE64   (contents of keystore-base64.txt)
+#   PCPLAY_TEST_KEYSTORE_PASSWORD (contents of password.txt)
+# From then on every test build of PCPlay and its add-ons uses this key, so
+# new builds install over old ones. Then delete the download.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  make-key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Create key
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/test-signing-key"
+          mkdir -p "$dir"
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$pass"
+          keytool -genkeypair -v -keystore "$dir/pcplay-test.jks" -storetype PKCS12 \
+            -alias pcplay-test -keyalg RSA -keysize 4096 -validity 10000 \
+            -storepass "$pass" -keypass "$pass" \
+            -dname "CN=PCPlay test builds" >/dev/null
+          base64 -w0 "$dir/pcplay-test.jks" > "$dir/keystore-base64.txt"
+          printf '%s' "$pass" > "$dir/password.txt"
+          rm "$dir/pcplay-test.jks"
+          cat > "$dir/README.txt" <<'TXT'
+          Open the repository on GitHub: Settings > Secrets and variables > Actions > New repository secret.
+          1. Name PCPLAY_TEST_KEYSTORE_BASE64, value: everything in keystore-base64.txt
+          2. Name PCPLAY_TEST_KEYSTORE_PASSWORD, value: everything in password.txt
+          Then delete this download and this workflow run's artifact.
+          TXT
+
+      - name: Offer the key for one day
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-signing-key
+          path: ${{ runner.temp }}/test-signing-key/*
+          retention-days: 1
