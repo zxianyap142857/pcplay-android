@@ -12,6 +12,9 @@ import java.io.File;
 final class Diagnostics {
     static final String ENGINE_LOG = PcPlayAddonApp.ENGINE_LOG_FILE;
     static final String PREVIOUS_ENGINE_LOG = "engine-log-previous.txt";
+    static final String FILE_LIST = "game-files.txt";
+    private static final int MAX_LISTED = 300;
+    private static final int MAX_LIST_DEPTH = 2;
 
     private Diagnostics() {}
 
@@ -27,6 +30,55 @@ final class Diagnostics {
         }
     }
 
+    /**
+     * Test builds: the game folder's layout, names and sizes only, so a
+     * start problem can be seen without opening any game archive.
+     */
+    static void writeFileList(Context context, File root, String entry, String exe) {
+        StringBuilder out = new StringBuilder();
+        out.append("start: ").append(relative(root, entry)).append('\n');
+        out.append("exeName: ").append(exe == null ? "(none, folder)" : relative(root, exe)).append('\n');
+        int[] left = {MAX_LISTED};
+        listFolder(root, "", 0, left, out);
+        if (left[0] <= 0) {
+            out.append("... (list cut at ").append(MAX_LISTED).append(" entries)\n");
+        }
+        try (java.io.Writer w = new java.io.OutputStreamWriter(
+                new java.io.FileOutputStream(new File(context.getFilesDir(), FILE_LIST)),
+                java.nio.charset.StandardCharsets.UTF_8)) {
+            w.write(out.toString());
+        } catch (java.io.IOException | SecurityException ignored) {
+            // Test-only aid; the game still starts.
+        }
+    }
+
+    private static String relative(File root, String path) {
+        String base = root.getPath() + File.separator;
+        return path.startsWith(base) ? path.substring(base.length()) : (path.equals(root.getPath()) ? "." : "(outside)");
+    }
+
+    private static void listFolder(File dir, String prefix, int depth, int[] left, StringBuilder out) {
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        for (File f : files) {
+            if (--left[0] < 0) {
+                return;
+            }
+            String name = prefix + f.getName();
+            if (f.isDirectory()) {
+                out.append(name).append("/\n");
+                if (depth < MAX_LIST_DEPTH && !f.getName().equalsIgnoreCase("savedata")) {
+                    listFolder(f, name + "/", depth + 1, left, out);
+                }
+            } else {
+                out.append(name).append("  ").append(f.length()).append('\n');
+            }
+        }
+    }
+
     /** Exit reasons, the newest engine log (or the previous one) and logcat. */
     static String collect(Context context) {
         File current = new File(context.getFilesDir(), ENGINE_LOG);
@@ -38,6 +90,8 @@ final class Diagnostics {
         } else {
             out.append("== Engine log (previous run) ==\n").append(tail(previous, 60_000)).append('\n');
         }
+        out.append("== Game folder (names and sizes) ==\n")
+                .append(tail(new File(context.getFilesDir(), FILE_LIST), 30_000)).append('\n');
         out.append("== System log ==\n").append(logcat());
         return out.toString();
     }
@@ -78,18 +132,44 @@ final class Diagnostics {
             for (int r; n < data.length && (r = in.read(data, n, data.length - n)) > 0; ) {
                 n += r;
             }
+            // Pull the readable strings out of the crash record.
+            java.util.List<String> strings = new java.util.ArrayList<>();
             StringBuilder run = new StringBuilder();
-            int lines = 0;
-            for (int i = 0; i < n && lines < 400; i++) {
-                char c = (char) (data[i] & 0xff);
+            for (int i = 0; i <= n; i++) {
+                char c = i < n ? (char) (data[i] & 0xff) : 0;
                 if (c >= 0x20 && c < 0x7f) {
                     run.append(c);
                 } else {
                     if (run.length() >= 6) {
-                        sb.append("  ").append(run).append('\n');
-                        lines++;
+                        strings.add(run.toString());
                     }
                     run.setLength(0);
+                }
+            }
+            // The header (device, signal, abort message) comes first.
+            int lines = 0;
+            for (int i = 0; i < strings.size() && i < 12; i++, lines++) {
+                sb.append("  ").append(strings.get(i)).append('\n');
+            }
+            // Then every frame inside the add-on's own libraries (engine code),
+            // with the function name on the line before it. These say where
+            // the game crashed; Android's own threads are left out.
+            sb.append("  -- frames in the add-on's own code --\n");
+            int ownFrames = 0;
+            for (int i = 12; i < strings.size() && ownFrames < 120; i++) {
+                String line = strings.get(i);
+                if (line.contains("/data/app/") && line.contains(".so")) {
+                    if (i > 0 && !strings.get(i - 1).contains("/data/app/")) {
+                        sb.append("  ").append(strings.get(i - 1)).append('\n');
+                    }
+                    sb.append("  ").append(line).append('\n');
+                    ownFrames++;
+                }
+            }
+            if (ownFrames == 0) {
+                sb.append("  (none found; showing the start of the record)\n");
+                for (int i = 12; i < strings.size() && lines < 400; i++, lines++) {
+                    sb.append("  ").append(strings.get(i)).append('\n');
                 }
             }
         } catch (Exception e) {

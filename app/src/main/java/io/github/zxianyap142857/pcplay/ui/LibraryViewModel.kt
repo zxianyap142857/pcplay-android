@@ -10,10 +10,12 @@ import io.github.zxianyap142857.pcplay.PcPlayApplication
 import io.github.zxianyap142857.pcplay.audit.AuditType
 import io.github.zxianyap142857.pcplay.core.Engine
 import io.github.zxianyap142857.pcplay.core.ImportLimits
+import io.github.zxianyap142857.pcplay.core.MovieQuality
 import io.github.zxianyap142857.pcplay.core.PluginFamily
 import io.github.zxianyap142857.pcplay.core.TextSanitizer
 import io.github.zxianyap142857.pcplay.data.AuditEventEntity
 import io.github.zxianyap142857.pcplay.data.GameEntity
+import io.github.zxianyap142857.pcplay.data.GameProfile
 import io.github.zxianyap142857.pcplay.data.StorageMode
 import io.github.zxianyap142857.pcplay.data.storageMode
 import io.github.zxianyap142857.pcplay.importer.FolderInfo
@@ -65,6 +67,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     val plugins: StateFlow<List<InstalledPlugin>> = _plugins.asStateFlow()
+
+    private val _defaultMovieQuality = MutableStateFlow(graph.settings.defaultMovieQuality)
+    val defaultMovieQuality: StateFlow<MovieQuality> = _defaultMovieQuality.asStateFlow()
 
     fun dismissMessage() {
         _message.value = null
@@ -127,7 +132,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 GamesDocumentsProvider.treeUriFor(dir.name)
             }
         }
-        LaunchResult.Start(graph.plugins.buildLaunchIntent(plugin, game, folder), graph.plugins.launchOptions(), game)
+        // The add-on gets every setting resolved, with the defaults filled in.
+        val launchProfile = GameProfile.forLaunch(game.profileJson, graph.settings.defaultMovieQuality)
+        LaunchResult.Start(
+            graph.plugins.buildLaunchIntent(plugin, game.copy(profileJson = launchProfile), folder),
+            graph.plugins.launchOptions(),
+            game,
+        )
     }
 
     fun onLaunched(game: GameEntity) {
@@ -161,6 +172,28 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             graph.database.games().update(game.copy(title = clean))
             audit.record(AuditType.GAME_RENAMED, game, "New title: $clean")
+        }
+    }
+
+    /** Sets one game's movie quality; null makes it follow the default again. */
+    fun setMovieQuality(game: GameEntity, quality: MovieQuality?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = graph.database.games().get(game.id) ?: return@launch
+            if (GameProfile.movieQuality(current.profileJson) == quality) return@launch
+            graph.database.games().update(
+                current.copy(profileJson = GameProfile.withMovieQuality(current.profileJson, quality)),
+            )
+            audit.record(AuditType.PROFILE_CHANGED, current, "Movie quality: ${quality?.label ?: "Default"}")
+        }
+    }
+
+    /** Sets the movie quality for games that have no choice of their own. */
+    fun setDefaultMovieQuality(quality: MovieQuality) {
+        if (quality == _defaultMovieQuality.value) return
+        graph.settings.defaultMovieQuality = quality
+        _defaultMovieQuality.value = quality
+        viewModelScope.launch(Dispatchers.IO) {
+            audit.record(AuditType.PROFILE_CHANGED, null, "Default movie quality (KiriKiri): ${quality.label}")
         }
     }
 

@@ -1,6 +1,7 @@
-"""Add PCPlay's on-screen ESC button to the game screen.
+"""Add PCPlay's on-screen ESC button and game options to the game screen.
 
-Inserts an onCreate override into krkr2's GameActivity that attaches
+Inserts an onCreate override into krkr2's GameActivity that applies PCPlay's
+per-game options (PcPlayGameOptions, before the engine starts) and attaches
 PcPlayEscButton (overlay) to SDL's layout.
 Usage: python3 esc_button.py <krkr2 checkout>
 """
@@ -15,6 +16,8 @@ if src.count(anchor) != 1 or "void onCreate(" in src:
 src = src.replace(anchor, anchor + """
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
+        // PCPlay: per-game options (movie quality) for the engine.
+        PcPlayGameOptions.apply(this);
         super.onCreate(savedInstanceState);
         // PCPlay: on-screen ESC key in the black bar beside the game.
         PcPlayEscButton.attach(mLayout);

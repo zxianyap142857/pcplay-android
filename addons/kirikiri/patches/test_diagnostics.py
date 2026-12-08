@@ -8,6 +8,8 @@
    stretched or affine (scaled/rotated) copy of a big image, with source,
    destination and transform, so layout problems can be traced from the
    log alone. At most 1500 lines per run.
+3. Start-up probe: storage names the scripts check, registry reads and
+   message-box text, so a game that quits without a window can be traced.
 Usage: python3 test_diagnostics.py <krkr2 checkout>
 """
 import pathlib
@@ -129,5 +131,63 @@ patch("cpp/core/visual/LayerIntf.cpp", [
                 (unsigned)_this->GetImageHeight(), (int)_this->GetLeft(),
                 (int)_this->GetTop(), (unsigned)_this->GetWidth(),
                 (unsigned)_this->GetHeight());
+"""),
+])
+
+# Start-up probe: some games check files, registry values or show a message
+# and then end without opening a window, leaving nothing in the log. Record
+# which storage names the scripts ask for (and whether they exist), which
+# registry values they read, and the text of message boxes. Names only, no
+# file contents. At most 400 lines per run.
+PROBE_HELPER = """
+// PCPlay test builds: start-up probe (see patches/test_diagnostics.py).
+static bool PcPlayProbeOn() {
+    static const bool on = std::getenv("PCPLAY_KRKR2_LOG") != nullptr;
+    return on;
+}
+static bool PcPlayProbeTake() {
+    static int left = 400;
+    return PcPlayProbeOn() && left-- > 0;
+}
+"""
+
+patch("cpp/core/base/StorageIntf.cpp", [
+    ('#include "TickCount.h"\n',
+     '#include "TickCount.h"\n#include <cstdio>\n#include <cstdlib>\n' + PROBE_HELPER),
+    ("""bool TVPIsExistentStorage(const ttstr &name) {
+    return !TVPGetPlacedPath(name).IsEmpty();
+}""",
+     """bool TVPIsExistentStorage(const ttstr &name) {
+    const bool found = !TVPGetPlacedPath(name).IsEmpty();
+    if(PcPlayProbeTake())
+        std::fprintf(stderr, "[pcplay] exists? %s -> %s\\n",
+                     name.AsStdString().c_str(), found ? "yes" : "no");
+    return found;
+}"""),
+])
+
+patch("cpp/core/base/impl/SystemImpl.cpp", [
+    ('#include "SystemImpl.h"\n',
+     '#include "SystemImpl.h"\n#include <cstdio>\n' + PROBE_HELPER),
+    ("        TVPReadRegValue(*result, key);\n",
+     """        TVPReadRegValue(*result, key);
+        if(PcPlayProbeTake())
+            std::fprintf(stderr, "[pcplay] readRegValue %s -> %s\\n",
+                         key.AsStdString().c_str(),
+                         result->Type() == tvtVoid ? "(none)" : "(value)");
+"""),
+    ("""        TVPShowSimpleMessageBox(text, caption);
+
+        if(result)
+            result->Clear();
+""",
+     """        if(PcPlayProbeTake())
+            std::fprintf(stderr, "[pcplay] message box: %s / %s\\n",
+                         caption.AsStdString().c_str(),
+                         text.AsStdString().c_str());
+        TVPShowSimpleMessageBox(text, caption);
+
+        if(result)
+            result->Clear();
 """),
 ])

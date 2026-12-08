@@ -90,10 +90,12 @@ public final class RunGameActivity extends AppCompatActivity {
         heading.setText(title.isEmpty() ? "KiriKiri game" : title);
 
         final File target = GameMirror.folderFor(this, gameId);
-        worker.execute(() -> prepare(folder, target));
+        final String movieQuality = PcPlayGameOptions.movieQualityFrom(
+                intent.getStringExtra(PcPlayCaller.EXTRA_PROFILE_JSON));
+        worker.execute(() -> prepare(folder, target, movieQuality));
     }
 
-    private void prepare(Uri folder, File target) {
+    private void prepare(Uri folder, File target, String movieQuality) {
         try {
             GameMirror mirror = new GameMirror(this, folder, cancelled);
             GameMirror.Result prepared = mirror.sync(target, new GameMirror.Progress() {
@@ -124,9 +126,24 @@ public final class RunGameActivity extends AppCompatActivity {
                     + " in place from PCPlay");
             // Test builds: more detailed engine log and a frame-rate counter on
             // screen, to tell "nothing is drawn" apart from "the game is waiting".
+            // The folder itself, a data.xp3 in other letter case, an .exe with
+            // the game data built in, or a subfolder (see GameEntry).
+            String entry = GameEntry.find(game);
+            if (entry == null) {
+                fail("No KiriKiri game start was found in this folder: no data.xp3, no startup.tjs "
+                        + "and no game .exe with built-in data. If the game sits in a subfolder, "
+                        + "add that subfolder to PCPlay instead.");
+                return;
+            }
+            // Some games compare System.exeName with their own .exe.
+            File exe = GameEntry.gameExe(game, entry);
+            String exePath = exe == null ? null : exe.getPath();
+            if (diagnosticsAllowed()) {
+                Diagnostics.writeFileList(this, game, entry, exePath);
+            }
             String[] argv = diagnosticsAllowed()
-                    ? new String[]{"--game", game.getPath(), "--set=showfps=1", "--loglevel=debug"}
-                    : new String[]{"--game", game.getPath()};
+                    ? new String[]{"--game", entry, "--set=showfps=1", "--loglevel=debug"}
+                    : new String[]{"--game", entry};
             try {
                 EngineSettings.checkLaunch(argv);
             } catch (RuntimeException notAGame) {
@@ -144,7 +161,9 @@ public final class RunGameActivity extends AppCompatActivity {
                 gameStarted = true;
                 gameStartedAt = android.os.SystemClock.elapsedRealtime();
                 startActivity(new Intent(this, GameActivity.class)
-                        .putExtra(GameActivity.EXTRA_ARGUMENTS, argv));
+                        .putExtra(GameActivity.EXTRA_ARGUMENTS, argv)
+                        .putExtra(PcPlayGameOptions.EXTRA_MOVIE_QUALITY, movieQuality)
+                        .putExtra(PcPlayGameOptions.EXTRA_GAME_EXE, exePath));
             });
         } catch (GameMirror.MirrorException userFacing) {
             fail(userFacing.getMessage());

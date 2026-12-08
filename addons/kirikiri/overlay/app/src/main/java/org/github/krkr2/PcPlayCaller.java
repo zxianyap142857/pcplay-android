@@ -23,6 +23,7 @@ final class PcPlayCaller {
     static final String EXTRA_GAME_ID = NS + ".extra.GAME_ID";
     static final String EXTRA_GAME_TITLE = NS + ".extra.GAME_TITLE";
     static final String EXTRA_ENGINE_ID = NS + ".extra.ENGINE_ID";
+    static final String EXTRA_PROFILE_JSON = NS + ".extra.PROFILE_JSON";
     static final int CONTRACT_VERSION = 1;
 
     private static final String RELEASE_LAUNCHER = NS;

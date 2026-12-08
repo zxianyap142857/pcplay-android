@@ -61,6 +61,7 @@ import io.github.zxianyap142857.pcplay.core.Engine
 import io.github.zxianyap142857.pcplay.core.ImportLimits
 import io.github.zxianyap142857.pcplay.core.PluginFamily
 import io.github.zxianyap142857.pcplay.data.GameEntity
+import io.github.zxianyap142857.pcplay.data.GameProfile
 import io.github.zxianyap142857.pcplay.data.StorageMode
 import io.github.zxianyap142857.pcplay.data.storageMode
 import io.github.zxianyap142857.pcplay.importer.FolderInfo
@@ -80,6 +81,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
     val games by vm.games.collectAsStateWithLifecycle()
     val importState by vm.importState.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val defaultMovieQuality by vm.defaultMovieQuality.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -100,6 +102,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
     var addMenu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<GameEntity?>(null) }
     var removing by remember { mutableStateOf<GameEntity?>(null) }
+    var movieSettings by remember { mutableStateOf<GameEntity?>(null) }
 
     Scaffold(
         topBar = {
@@ -160,6 +163,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
                         },
                         onRename = { renaming = game },
                         onRemove = { removing = game },
+                        onMovieQuality = { movieSettings = game },
                     )
                 }
             }
@@ -179,6 +183,17 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
 
     renaming?.let { game ->
         RenameDialog(game, onDone = { title -> vm.rename(game, title); renaming = null }, onCancel = { renaming = null })
+    }
+    movieSettings?.let { game ->
+        // Read the newest copy, so the dialog shows a choice made a moment ago.
+        val current = games.firstOrNull { it.id == game.id } ?: game
+        MovieQualityDialog(
+            title = "Movie quality",
+            selected = GameProfile.movieQuality(current.profileJson),
+            defaultQuality = defaultMovieQuality,
+            onPick = { vm.setMovieQuality(current, it) },
+            onCancel = { movieSettings = null },
+        )
     }
     removing?.let { game ->
         AlertDialog(
@@ -216,7 +231,13 @@ private fun EmptyLibrary(modifier: Modifier) {
 }
 
 @Composable
-private fun GameCard(game: GameEntity, onPlay: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
+private fun GameCard(
+    game: GameEntity,
+    onPlay: () -> Unit,
+    onRename: () -> Unit,
+    onRemove: () -> Unit,
+    onMovieQuality: () -> Unit,
+) {
     val engine = Engine.fromId(game.engineId)
     var menu by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onPlay)) {
@@ -242,6 +263,9 @@ private fun GameCard(game: GameEntity, onPlay: () -> Unit, onRename: () -> Unit,
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
+                    if (engine.family == PluginFamily.KIRIKIRI) {
+                        DropdownMenuItem(text = { Text("Movie quality") }, onClick = { menu = false; onMovieQuality() })
+                    }
                     DropdownMenuItem(text = { Text("Remove") }, onClick = { menu = false; onRemove() })
                 }
             }
