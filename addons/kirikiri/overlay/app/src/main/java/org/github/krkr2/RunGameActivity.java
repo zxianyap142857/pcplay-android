@@ -135,6 +135,12 @@ public final class RunGameActivity extends AppCompatActivity {
                         + "add that subfolder to PCPlay instead.");
                 return;
             }
+            // Some games compare System.exeName with their own .exe.
+            File exe = GameEntry.gameExe(game, entry);
+            String exePath = exe == null ? null : exe.getPath();
+            if (diagnosticsAllowed()) {
+                Diagnostics.writeFileList(this, game, entry, exePath);
+            }
             String[] argv = diagnosticsAllowed()
                     ? new String[]{"--game", entry, "--set=showfps=1", "--loglevel=debug"}
                     : new String[]{"--game", entry};
@@ -156,7 +162,8 @@ public final class RunGameActivity extends AppCompatActivity {
                 gameStartedAt = android.os.SystemClock.elapsedRealtime();
                 startActivity(new Intent(this, GameActivity.class)
                         .putExtra(GameActivity.EXTRA_ARGUMENTS, argv)
-                        .putExtra(PcPlayGameOptions.EXTRA_MOVIE_QUALITY, movieQuality));
+                        .putExtra(PcPlayGameOptions.EXTRA_MOVIE_QUALITY, movieQuality)
+                        .putExtra(PcPlayGameOptions.EXTRA_GAME_EXE, exePath));
             });
         } catch (GameMirror.MirrorException userFacing) {
             fail(userFacing.getMessage());

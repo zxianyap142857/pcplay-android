@@ -6,6 +6,10 @@ import android.util.Log;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.IOException;
+import java.util.Locale;
+
 /**
  * Per-game options from PCPlay's game profile (extra.PROFILE_JSON).
  *
@@ -20,6 +24,9 @@ final class PcPlayGameOptions {
     static final String EXTRA_MOVIE_QUALITY = "org.github.krkr2.extra.MOVIE_QUALITY";
     /** Read by the engine patch (patches/movie_quality.py). */
     static final String ENV_MOVIE_QUALITY = "PCPLAY_MOVIE_QUALITY";
+    static final String EXTRA_GAME_EXE = "org.github.krkr2.extra.GAME_EXE";
+    /** Read by the engine patch (patches/game_exe.py) for System.exeName. */
+    static final String ENV_GAME_EXE = "PCPLAY_GAME_EXE";
     static final String MOVIE_FAST = "fast";
     static final String MOVIE_FULL = "full";
     private static final int MAX_PROFILE_CHARS = 8192;
@@ -51,8 +58,34 @@ final class PcPlayGameOptions {
                 quality = checked(activity.getIntent().getStringExtra(EXTRA_MOVIE_QUALITY));
             }
             Os.setenv(ENV_MOVIE_QUALITY, quality, true);
+            String exe = activity.getIntent() == null ? null
+                    : checkedGameExe(activity, activity.getIntent().getStringExtra(EXTRA_GAME_EXE));
+            if (exe != null) {
+                Os.setenv(ENV_GAME_EXE, exe, true);
+            } else {
+                Os.unsetenv(ENV_GAME_EXE);
+            }
         } catch (Exception e) {
             Log.w(TAG, "Could not apply game options: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** The path when it is an .exe inside the add-on's own game copies, else null. */
+    static String checkedGameExe(Activity activity, String path) {
+        if (path == null || path.isEmpty() || path.length() > 1024) {
+            return null;
+        }
+        try {
+            File games = new File(activity.getFilesDir(), "pcplay-games").getCanonicalFile();
+            File exe = new File(path).getCanonicalFile();
+            if (!exe.getPath().startsWith(games.getPath() + File.separator)
+                    || !exe.getName().toLowerCase(Locale.ROOT).endsWith(".exe")
+                    || !exe.isFile()) {
+                return null;
+            }
+            return exe.getPath();
+        } catch (IOException | SecurityException e) {
+            return null;
         }
     }
 }

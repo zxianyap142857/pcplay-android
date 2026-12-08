@@ -12,6 +12,9 @@ import java.io.File;
 final class Diagnostics {
     static final String ENGINE_LOG = PcPlayAddonApp.ENGINE_LOG_FILE;
     static final String PREVIOUS_ENGINE_LOG = "engine-log-previous.txt";
+    static final String FILE_LIST = "game-files.txt";
+    private static final int MAX_LISTED = 300;
+    private static final int MAX_LIST_DEPTH = 2;
 
     private Diagnostics() {}
 
@@ -27,6 +30,55 @@ final class Diagnostics {
         }
     }
 
+    /**
+     * Test builds: the game folder's layout, names and sizes only, so a
+     * start problem can be seen without opening any game archive.
+     */
+    static void writeFileList(Context context, File root, String entry, String exe) {
+        StringBuilder out = new StringBuilder();
+        out.append("start: ").append(relative(root, entry)).append('\n');
+        out.append("exeName: ").append(exe == null ? "(none, folder)" : relative(root, exe)).append('\n');
+        int[] left = {MAX_LISTED};
+        listFolder(root, "", 0, left, out);
+        if (left[0] <= 0) {
+            out.append("... (list cut at ").append(MAX_LISTED).append(" entries)\n");
+        }
+        try (java.io.Writer w = new java.io.OutputStreamWriter(
+                new java.io.FileOutputStream(new File(context.getFilesDir(), FILE_LIST)),
+                java.nio.charset.StandardCharsets.UTF_8)) {
+            w.write(out.toString());
+        } catch (java.io.IOException | SecurityException ignored) {
+            // Test-only aid; the game still starts.
+        }
+    }
+
+    private static String relative(File root, String path) {
+        String base = root.getPath() + File.separator;
+        return path.startsWith(base) ? path.substring(base.length()) : (path.equals(root.getPath()) ? "." : "(outside)");
+    }
+
+    private static void listFolder(File dir, String prefix, int depth, int[] left, StringBuilder out) {
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        for (File f : files) {
+            if (--left[0] < 0) {
+                return;
+            }
+            String name = prefix + f.getName();
+            if (f.isDirectory()) {
+                out.append(name).append("/\n");
+                if (depth < MAX_LIST_DEPTH && !f.getName().equalsIgnoreCase("savedata")) {
+                    listFolder(f, name + "/", depth + 1, left, out);
+                }
+            } else {
+                out.append(name).append("  ").append(f.length()).append('\n');
+            }
+        }
+    }
+
     /** Exit reasons, the newest engine log (or the previous one) and logcat. */
     static String collect(Context context) {
         File current = new File(context.getFilesDir(), ENGINE_LOG);
@@ -38,6 +90,8 @@ final class Diagnostics {
         } else {
             out.append("== Engine log (previous run) ==\n").append(tail(previous, 60_000)).append('\n');
         }
+        out.append("== Game folder (names and sizes) ==\n")
+                .append(tail(new File(context.getFilesDir(), FILE_LIST), 30_000)).append('\n');
         out.append("== System log ==\n").append(logcat());
         return out.toString();
     }

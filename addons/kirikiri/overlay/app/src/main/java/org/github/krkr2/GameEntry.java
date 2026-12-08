@@ -43,6 +43,43 @@ final class GameEntry {
         return inSubfolders(root, 1, budget);
     }
 
+    /**
+     * The game's own Windows .exe for System.exeName, or null. Some games
+     * check that name and refuse to start when it is not their .exe.
+     */
+    static File gameExe(File root, String entry) {
+        File start = new File(entry);
+        if (start.isFile() && isGameExeName(start.getName())) {
+            return start;
+        }
+        File dir = start.isDirectory() ? start : start.getParentFile();
+        File exe = dir == null ? null : biggestExe(dir);
+        if (exe == null && !root.equals(dir)) {
+            exe = biggestExe(root);
+        }
+        return exe;
+    }
+
+    private static boolean isGameExeName(String fileName) {
+        String name = fileName.toLowerCase(Locale.ROOT);
+        return name.endsWith(".exe") && !name.startsWith("unins");
+    }
+
+    private static File biggestExe(File dir) {
+        File[] files = dir.listFiles();
+        File best = null;
+        if (files == null) {
+            return null;
+        }
+        for (File f : files) {
+            if (f.isFile() && isGameExeName(f.getName())
+                    && (best == null || f.length() > best.length())) {
+                best = f;
+            }
+        }
+        return best;
+    }
+
     /** startup.tjs or data.xp3 directly in [dir], any letter case. */
     private static String inFolder(File dir) {
         if (new File(dir, "startup.tjs").isFile() || new File(dir, "data.xp3").isFile()) {
@@ -93,8 +130,7 @@ final class GameEntry {
         }
         List<File> exes = new ArrayList<>();
         for (File f : files) {
-            String name = f.getName().toLowerCase(Locale.ROOT);
-            if (f.isFile() && name.endsWith(".exe") && !name.startsWith("unins")) {
+            if (f.isFile() && isGameExeName(f.getName())) {
                 exes.add(f);
             }
         }

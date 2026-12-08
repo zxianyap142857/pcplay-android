@@ -18,6 +18,7 @@ downloads it at the commit pinned in `krkr2.ref`, applies `overlay/`, and builds
 | `GameEntry.java` | Finds the game start: `data.xp3`/`startup.tjs` (any letter case), a game `.exe` with the data built in, or a subfolder. |
 | `PcPlayGameOptions.java` | Reads PCPlay's per-game profile (movie quality) and hands it to the engine. |
 | `patches/movie_quality.py` | Engine patch: big movies decode at half size and are enlarged (Fast), or decode at full size (Full quality). |
+| `patches/game_exe.py` | Engine patch: `System.exeName` reports the game's own `.exe` (picked by `GameEntry`), since some games refuse to start otherwise. Test builds also write `game-files.txt` (folder names and sizes only) for the log. |
 
 ## How a game starts
 
