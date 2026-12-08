@@ -59,9 +59,8 @@ static ttstr PcPlayFixHexEscapes(const tjs_char *p, const tjs_char *end) {
 }
 '''
 
-once("TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/ _compile) {",
-     helper + "\nTJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/ _compile) {",
-     "_compile")
+# At namespace scope: _compile sits inside the class constructor body.
+once("namespace TJS {\n", "namespace TJS {\n" + helper, "namespace TJS")
 
 once("""        OnigErrorInfo einfo;
         int r = onig_new(&(_this->RegEx), (UChar *)exprstart,
