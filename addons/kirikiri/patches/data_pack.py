@@ -1,4 +1,4 @@
-"""Add Scripts.loadDataPack and Scripts.saveDataPack (unencrypted packs only).
+"""Add Scripts.loadDataPack/saveDataPack/makeDataPackDigest and Storages.saveOctet (unencrypted packs only).
 
 Some games (for example 犯罪边界) keep character-layer data in .pbd "data
 packs" and save settings with saveDataPack. The Windows engine reads them

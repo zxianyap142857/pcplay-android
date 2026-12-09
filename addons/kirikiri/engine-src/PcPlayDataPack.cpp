@@ -69,7 +69,7 @@ public:
         if(numparams > 2 && !(param[1]->AsInteger() & TJS_HIDDENMEMBER))
             out->dict.emplace_back(ToU16(ttstr(*param[0])),
                                    FromVariant(*param[2], depth + 1));
-        if(result) *result = true;
+        if(result) *result = (tjs_int)1;
         return TJS_S_OK;
     }
 };
@@ -171,9 +171,71 @@ struct PcPlayDataPack {
             *result = tTJSVariant(out.data(), static_cast<tjs_uint>(out.size()));
         return TJS_S_OK;
     }
+
+    // makeDataPackDigest(data, seed [, salt]) -> Integer.
+    // Games store this next to a save as a consistency value. It is a plain
+    // deterministic hash (FNV-1a over the packed data, the seed and the salt),
+    // not a key and not tied to any protection scheme.
+    static tjs_error digest(tTJSVariant *result, tjs_int numparams,
+                            tTJSVariant **param, iTJSDispatch2 *) {
+        if(numparams < 1) return TJS_E_BADPARAMCOUNT;
+        uint32_t h = 2166136261u;
+        auto mix = [&h](const uint8_t *p, size_t n) {
+            for(size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 16777619u; }
+        };
+        if(param[0]->Type() == tvtOctet) {
+            tTJSVariantOctet *oct = param[0]->AsOctetNoAddRef();
+            if(oct) mix(oct->GetData(), oct->GetLength());
+        } else if(param[0]->Type() != tvtVoid) {
+            const std::vector<uint8_t> packed =
+                pcplay_ns0::encode(FromVariant(*param[0], 0), 0x5043504cu);
+            mix(packed.data(), packed.size());
+        }
+        if(numparams > 1 && param[1]->Type() != tvtVoid) {
+            const uint32_t seed =
+                static_cast<uint32_t>(static_cast<tjs_int64>(*param[1]));
+            const uint8_t b[4] = {uint8_t(seed), uint8_t(seed >> 8),
+                                  uint8_t(seed >> 16), uint8_t(seed >> 24)};
+            mix(b, 4);
+        }
+        if(numparams > 2 && param[2]->Type() != tvtVoid) {
+            const ttstr salt(*param[2]);
+            const tjs_char *c = salt.c_str();
+            for(tjs_int i = 0; i < salt.GetLen(); ++i) {
+                const uint16_t u = static_cast<uint16_t>(c[i]);
+                const uint8_t b[2] = {uint8_t(u), uint8_t(u >> 8)};
+                mix(b, 2);
+            }
+        }
+        if(result) *result = static_cast<tjs_int64>(h);
+        return TJS_S_OK;
+    }
+};
+
+// Storages.saveOctet(storage, octet): writes the octet's bytes to a file.
+struct PcPlayStoragesOctet {
+    static tjs_error saveOctet(tTJSVariant *result, tjs_int numparams,
+                               tTJSVariant **param, iTJSDispatch2 *) {
+        if(numparams < 2) return TJS_E_BADPARAMCOUNT;
+        if(param[1]->Type() != tvtOctet)
+            TVPThrowExceptionMessage(TJS_W("saveOctet: data must be an octet"));
+        tTJSVariantOctet *oct = param[1]->AsOctetNoAddRef();
+        const ttstr name = TVPNormalizeStorageName(ttstr(*param[0]));
+        std::unique_ptr<tTJSBinaryStream> stream(
+            TVPCreateStream(name, TJS_BS_WRITE));
+        if(oct && oct->GetLength())
+            stream->WriteBuffer(oct->GetData(), oct->GetLength());
+        if(result) *result = (tjs_int)1;
+        return TJS_S_OK;
+    }
+};
+
+NCB_ATTACH_CLASS(PcPlayStoragesOctet, Storages) {
+    RawCallback(TJS_W("saveOctet"), &PcPlayStoragesOctet::saveOctet, TJS_STATICMEMBER);
 };
 
 NCB_ATTACH_CLASS(PcPlayDataPack, Scripts) {
     RawCallback(TJS_W("loadDataPack"), &PcPlayDataPack::load, TJS_STATICMEMBER);
     RawCallback(TJS_W("saveDataPack"), &PcPlayDataPack::save, TJS_STATICMEMBER);
+    RawCallback(TJS_W("makeDataPackDigest"), &PcPlayDataPack::digest, TJS_STATICMEMBER);
 };
