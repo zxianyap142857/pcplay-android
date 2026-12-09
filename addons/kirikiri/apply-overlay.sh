@@ -40,6 +40,7 @@ python3 "$here/patches/win32dialog_compat.py" "$krkr2"
 python3 "$here/patches/regexp_hex_escape.py" "$krkr2"
 python3 "$here/patches/glitch_effect_stub.py" "$krkr2"
 python3 "$here/patches/data_pack.py" "$krkr2"
+python3 "$here/patches/psb_autoload.py" "$krkr2"
 
 grep -q "io.github.zxianyap142857.pcplay.kirikiri" "$gradle"
 echo "Overlay applied to $android"

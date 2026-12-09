@@ -12,6 +12,7 @@
 #include "LayerIntf.h"
 #include "PcPlayDataPackCore.h"
 
+#include <cstring>
 #include <memory>
 
 #define NCB_MODULE_NAME TJS_W("pcplay_datapack.dll")
@@ -116,6 +117,53 @@ Value FromVariant(const tTJSVariant &var, int depth) {
     return v;
 }
 
+bool IsPicture(const tTJSVariantOctet *oct) {
+    if(!oct || oct->GetLength() < 8) return false;
+    const tjs_uint8 *d = oct->GetData();
+    return (d[0] == 0xFF && d[1] == 0xD8) ||
+           (d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G');
+}
+
+// Collects the first picture octet among a dictionary's members.
+class ThumbFinder : public tTJSDispatch {
+public:
+    tTJSVariantOctet *found = nullptr;
+    tjs_error FuncCall(tjs_uint32, const tjs_char *, tjs_uint32 *,
+                       tTJSVariant *result, tjs_int numparams,
+                       tTJSVariant **param, iTJSDispatch2 *) override {
+        if(numparams >= 3 && !found && param[2]->Type() == tvtOctet &&
+           IsPicture(param[2]->AsOctetNoAddRef()))
+            found = param[2]->AsOctetNoAddRef();
+        if(result) *result = (tjs_int)1;
+        return TJS_S_OK;
+    }
+};
+
+// saveDataPack's third argument: a picture octet, or options holding one.
+void AppendThumbnail(const tTJSVariant &opt, std::vector<uint8_t> &out) {
+    tTJSVariantOctet *thumb = nullptr;
+    if(opt.Type() == tvtOctet) {
+        if(IsPicture(opt.AsOctetNoAddRef())) thumb = opt.AsOctetNoAddRef();
+    } else if(opt.Type() == tvtObject && opt.AsObjectNoAddRef()) {
+        ThumbFinder finder;
+        tTJSVariantClosure clo(&finder, nullptr);
+        iTJSDispatch2 *dict = opt.AsObjectNoAddRef();
+        dict->EnumMembers(TJS_IGNOREPROP, &clo, dict);
+        thumb = finder.found;
+    }
+    if(thumb)
+        out.insert(out.end(), thumb->GetData(), thumb->GetData() + thumb->GetLength());
+}
+
+// Where the pack starts: 0, or just after a thumbnail picture.
+size_t PackStart(const std::vector<uint8_t> &data) {
+    static const uint8_t magic[8] = {'T', 'J', 'S', '/', 'n', 's', '0', 0};
+    if(data.size() >= 4 && std::memcmp(data.data(), "TJS/", 4) == 0) return 0;
+    for(size_t i = 0; i + sizeof(magic) <= data.size(); ++i)
+        if(std::memcmp(data.data() + i, magic, sizeof(magic)) == 0) return i;
+    return 0;
+}
+
 ttstr PlacedName(const ttstr &name) {
     ttstr placed = TVPGetPlacedPath(name);
     return placed.IsEmpty() ? name : placed;
@@ -152,7 +200,8 @@ struct PcPlayDataPack {
         }
         Value root;
         try {
-            root = pcplay_ns0::decode(data.data(), data.size());
+            const size_t start = PackStart(data);
+            root = pcplay_ns0::decode(data.data() + start, data.size() - start);
         } catch(const std::exception &e) {
             TVPThrowExceptionMessage(TJS_W("loadDataPack: %1"), ttstr(e.what()));
         }
@@ -164,8 +213,14 @@ struct PcPlayDataPack {
     static tjs_error save(tTJSVariant *result, tjs_int numparams,
                           tTJSVariant **param, iTJSDispatch2 *) {
         if(numparams < 2) return TJS_E_BADPARAMCOUNT;
-        const std::vector<uint8_t> out =
+        const std::vector<uint8_t> pack =
             pcplay_ns0::encode(FromVariant(*param[1], 0), 0x5043504cu);
+        // A save is a picture file (the thumbnail) with the pack after it, so
+        // the save list can show it as an image. Put the thumbnail first when
+        // the game hands one over; loadDataPack skips it again.
+        std::vector<uint8_t> out;
+        if(numparams > 2) AppendThumbnail(*param[2], out);
+        out.insert(out.end(), pack.begin(), pack.end());
         if(param[0]->Type() == tvtString) {
             const ttstr name = TVPNormalizeStorageName(ttstr(*param[0]));
             std::unique_ptr<tTJSBinaryStream> stream(
