@@ -1,0 +1,179 @@
+// PCPlay: Scripts.loadDataPack / Scripts.saveDataPack for KiriKiri games.
+// Games such as 犯罪边界 keep character-layer data in .pbd "data packs"
+// (format "TJS/ns0", see PcPlayDataPackCore.h). The Windows engine reads
+// them through a plugin krkr2 does not have. Only unencrypted packs are
+// supported; encrypted ones raise a script error as before.
+#include "ncbind.hpp"
+#include "StorageIntf.h"
+#include "PcPlayDataPackCore.h"
+
+#include <memory>
+
+#define NCB_MODULE_NAME TJS_W("pcplay_datapack.dll")
+
+namespace {
+using pcplay_ns0::Value;
+
+std::u16string ToU16(const ttstr &s) {
+    std::u16string out;
+    for(const tjs_char *p = s.c_str(); *p; ++p) out.push_back(char16_t(*p));
+    return out;
+}
+
+ttstr FromU16(const std::u16string &s) {
+    std::basic_string<tjs_char> tmp(s.begin(), s.end());
+    return ttstr(tmp.c_str());
+}
+
+tTJSVariant ToVariant(const Value &v) {
+    switch(v.type) {
+    case Value::String: return tTJSVariant(FromU16(v.str));
+    case Value::Int: return tTJSVariant(static_cast<tTVInteger>(v.i));
+    case Value::Real: return tTJSVariant(static_cast<tTVReal>(v.d));
+    case Value::Array: {
+        iTJSDispatch2 *arr = TJSCreateArrayObject();
+        for(size_t k = 0; k < v.arr.size(); k++) {
+            tTJSVariant e = ToVariant(v.arr[k]);
+            arr->PropSetByNum(TJS_MEMBERENSURE, static_cast<tjs_int>(k), &e, arr);
+        }
+        tTJSVariant result(arr, arr);
+        arr->Release();
+        return result;
+    }
+    case Value::Dict: {
+        iTJSDispatch2 *dict = TJSCreateDictionaryObject();
+        for(const auto &e : v.dict) {
+            tTJSVariant val = ToVariant(e.second);
+            ttstr key = FromU16(e.first);
+            dict->PropSet(TJS_MEMBERENSURE, key.c_str(), nullptr, &val, dict);
+        }
+        tTJSVariant result(dict, dict);
+        dict->Release();
+        return result;
+    }
+    default: return tTJSVariant();
+    }
+}
+
+Value FromVariant(const tTJSVariant &var, int depth);
+
+// Collects the members of a Dictionary.
+class DictCollector : public tTJSDispatch {
+public:
+    Value *out;
+    int depth;
+    DictCollector(Value *o, int d) : out(o), depth(d) {}
+    tjs_error FuncCall(tjs_uint32, const tjs_char *, tjs_uint32 *,
+                       tTJSVariant *result, tjs_int numparams,
+                       tTJSVariant **param, iTJSDispatch2 *) override {
+        if(numparams > 2 && !(param[1]->AsInteger() & TJS_HIDDENMEMBER))
+            out->dict.emplace_back(ToU16(ttstr(*param[0])),
+                                   FromVariant(*param[2], depth + 1));
+        if(result) *result = true;
+        return TJS_S_OK;
+    }
+};
+
+Value FromVariant(const tTJSVariant &var, int depth) {
+    Value v;
+    if(depth > 256)
+        TVPThrowExceptionMessage(TJS_W("saveDataPack: data is nested too deeply"));
+    switch(var.Type()) {
+    case tvtString: v.type = Value::String; v.str = ToU16(ttstr(var)); break;
+    case tvtInteger: v.type = Value::Int; v.i = var.AsInteger(); break;
+    case tvtReal: v.type = Value::Real; v.d = var.AsReal(); break;
+    case tvtObject: {
+        tTJSVariantClosure clo = var.AsObjectClosureNoAddRef();
+        if(!clo.Object) break;
+        if(clo.IsInstanceOf(0, nullptr, nullptr, TJS_W("Array"), nullptr) ==
+           TJS_S_TRUE) {
+            v.type = Value::Array;
+            tTJSVariant count;
+            clo.PropGet(0, TJS_W("count"), nullptr, &count, nullptr);
+            const tjs_int n = static_cast<tjs_int>(count.AsInteger());
+            for(tjs_int k = 0; k < n; k++) {
+                tTJSVariant e;
+                clo.PropGetByNum(0, k, &e, nullptr);
+                v.arr.push_back(FromVariant(e, depth + 1));
+            }
+        } else if(clo.IsInstanceOf(0, nullptr, nullptr, TJS_W("Dictionary"),
+                                   nullptr) == TJS_S_TRUE) {
+            v.type = Value::Dict;
+            auto *collector = new DictCollector(&v, depth);
+            tTJSVariantClosure cb(collector, nullptr);
+            clo.Object->EnumMembers(TJS_IGNOREPROP, &cb, clo.Object);
+            collector->Release();
+        }
+        break;
+    }
+    default: break; // void, octet: stored as void
+    }
+    return v;
+}
+
+ttstr PlacedName(const ttstr &name) {
+    ttstr placed = TVPGetPlacedPath(name);
+    return placed.IsEmpty() ? name : placed;
+}
+} // namespace
+
+struct PcPlayDataPack {
+    // loadDataPack(storage or octet [, options]) -> Dictionary / Array
+    static tjs_error load(tTJSVariant *result, tjs_int numparams,
+                          tTJSVariant **param, iTJSDispatch2 *) {
+        if(numparams < 1) return TJS_E_BADPARAMCOUNT;
+        if(numparams > 1 && param[1]->Type() == tvtObject &&
+           param[1]->AsObjectNoAddRef()) {
+            tTJSVariant iv;
+            param[1]->AsObjectClosureNoAddRef().PropGet(
+                0, TJS_W("outeriv"), nullptr, &iv, nullptr);
+            if(iv.Type() != tvtVoid)
+                TVPThrowExceptionMessage(
+                    TJS_W("loadDataPack: encrypted data packs are not supported"));
+        }
+        std::vector<uint8_t> data;
+        if(param[0]->Type() == tvtOctet) {
+            tTJSVariantOctet *oct = param[0]->AsOctetNoAddRef();
+            if(oct) data.assign(oct->GetData(), oct->GetData() + oct->GetLength());
+        } else {
+            const ttstr name = PlacedName(ttstr(*param[0]));
+            std::unique_ptr<tTJSBinaryStream> stream(
+                TVPCreateStream(name, TJS_BS_READ));
+            const tjs_uint64 size = stream->GetSize();
+            if(size > 256u * 1024 * 1024)
+                TVPThrowExceptionMessage(TJS_W("loadDataPack: file too large: %1"), name);
+            data.resize(static_cast<size_t>(size));
+            if(size) stream->ReadBuffer(data.data(), static_cast<tjs_uint>(size));
+        }
+        Value root;
+        try {
+            root = pcplay_ns0::decode(data.data(), data.size());
+        } catch(const std::exception &e) {
+            TVPThrowExceptionMessage(TJS_W("loadDataPack: %1"), ttstr(e.what()));
+        }
+        if(result) *result = ToVariant(root);
+        return TJS_S_OK;
+    }
+
+    // saveDataPack(storage, data [, mode]) -> Octet of the written pack.
+    static tjs_error save(tTJSVariant *result, tjs_int numparams,
+                          tTJSVariant **param, iTJSDispatch2 *) {
+        if(numparams < 2) return TJS_E_BADPARAMCOUNT;
+        const std::vector<uint8_t> out =
+            pcplay_ns0::encode(FromVariant(*param[1], 0), 0x5043504cu);
+        if(param[0]->Type() == tvtString) {
+            const ttstr name = TVPNormalizeStorageName(ttstr(*param[0]));
+            std::unique_ptr<tTJSBinaryStream> stream(
+                TVPCreateStream(name, TJS_BS_WRITE));
+            stream->WriteBuffer(out.data(), static_cast<tjs_uint>(out.size()));
+        }
+        if(result)
+            *result = tTJSVariant(out.data(), static_cast<tjs_uint>(out.size()));
+        return TJS_S_OK;
+    }
+};
+
+NCB_ATTACH_CLASS(PcPlayDataPack, Scripts) {
+    RawCallback(TJS_W("loadDataPack"), &PcPlayDataPack::load, TJS_STATICMEMBER);
+    RawCallback(TJS_W("saveDataPack"), &PcPlayDataPack::save, TJS_STATICMEMBER);
+};
