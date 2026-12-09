@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Test (debug) builds only: adds a "Windows add-on log" icon to the home
+  screen so the last game's log can be read (and "Copy short log" used) even
+  when a game is stuck. Release builds do not include this file.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="com.winlator.cmod.pcplay.LogActivity" android:exported="true"
+            android:label="Windows add-on log" android:taskAffinity=".log"
+            android:theme="@style/AppTheme.Dark">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

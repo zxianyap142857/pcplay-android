@@ -40,6 +40,8 @@ their own default.
 | Key | Values | Meaning |
 |---|---|---|
 | `movieQuality` | `fast` (default), `full` | `fast`: decode big movies at half size and enlarge them (smooth). `full`: decode at full size (sharp, slower). Set per game from the game's menu, with a default under Engine add-ons. |
+| `runner` | `native` (default, key left out), `windows` | Launcher-side choice of add-on ("Play with" in the game's menu). With `windows`, a KiriKiri/Godot/NScripter game is sent to the Windows add-on instead of its engine add-on. Add-ons can ignore it. |
+| `windowsExe` | relative path, e.g. `Game.exe` | Windows add-on only: the program to start. Missing means the add-on picks one (the biggest `.exe` near the top that is not a setup/settings/uninstall tool). |
 
 ## Trust
 
@@ -72,3 +74,4 @@ referrer is the only hint; the folder grant is the real gate.
 | Family | Where | Engine |
 |---|---|---|
 | `kirikiri` | `addons/kirikiri/` | [krkr2](https://github.com/2468785842/krkr2) |
+| `windows` | `addons/windows/` | [Winlator Cmod](https://github.com/coffincolors/winlator) (Wine + Box64) |

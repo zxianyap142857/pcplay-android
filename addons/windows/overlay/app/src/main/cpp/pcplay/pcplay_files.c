@@ -1,0 +1,266 @@
+/*
+ * PCPlay Windows add-on: lets Wine read big game files in place.
+ *
+ * The add-on prepares each game in its own storage. Big read-only files
+ * (archives, movies, music) are empty placeholders of the right size there,
+ * so the game is not stored twice. This library is preloaded into the Wine
+ * processes (LD_PRELOAD). When a process opens one of those placeholders for
+ * reading, the library asks the add-on (over a private local socket) for the
+ * real file and puts it in place of the placeholder, under the same file
+ * descriptor number. Everything else is left alone.
+ *
+ * The library never decodes or changes game data; it only hands over the
+ * file the game asked for, read-only.
+ *
+ * Environment (set by the add-on):
+ *   PCPLAY_FILES_MAP     text file, one line per placeholder: "<dev> <ino> <index>"
+ *   PCPLAY_FILES_SOCKET  abstract socket name of the add-on's file broker
+ *
+ * Part of the PCPlay Windows add-on overlay.
+ */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#define MAX_LINKS 20000
+#define MAX_SOCKET_NAME 100
+
+struct link {
+    uint64_t dev;
+    uint64_t ino;
+    uint32_t index;
+};
+
+static struct link *links;
+static size_t link_count;
+static char socket_name[MAX_SOCKET_NAME + 1];
+static pthread_once_t load_once = PTHREAD_ONCE_INIT;
+
+typedef int (*open_fn)(const char *, int, ...);
+typedef int (*openat_fn)(int, const char *, int, ...);
+typedef int (*open2_fn)(const char *, int);
+typedef int (*openat2_fn)(int, const char *, int);
+
+static open_fn real_open;
+static open_fn real_open64;
+static openat_fn real_openat;
+static openat_fn real_openat64;
+static open2_fn real___open_2;
+static openat2_fn real___openat_2;
+
+static int compare_links(const void *a, const void *b) {
+    const struct link *x = a, *y = b;
+    if (x->dev != y->dev) return x->dev < y->dev ? -1 : 1;
+    if (x->ino != y->ino) return x->ino < y->ino ? -1 : 1;
+    return 0;
+}
+
+static void load(void) {
+    real_open = (open_fn) dlsym(RTLD_NEXT, "open");
+    real_open64 = (open_fn) dlsym(RTLD_NEXT, "open64");
+    real_openat = (openat_fn) dlsym(RTLD_NEXT, "openat");
+    real_openat64 = (openat_fn) dlsym(RTLD_NEXT, "openat64");
+    real___open_2 = (open2_fn) dlsym(RTLD_NEXT, "__open_2");
+    real___openat_2 = (openat2_fn) dlsym(RTLD_NEXT, "__openat_2");
+
+    const char *name = getenv("PCPLAY_FILES_SOCKET");
+    const char *map = getenv("PCPLAY_FILES_MAP");
+    if (name == NULL || map == NULL || strlen(name) == 0 || strlen(name) > MAX_SOCKET_NAME) return;
+    if (real_openat == NULL) return;
+
+    int fd = real_openat(AT_FDCWD, map, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    FILE *in = fdopen(fd, "r");
+    if (in == NULL) {
+        close(fd);
+        return;
+    }
+    struct link *table = calloc(MAX_LINKS, sizeof(struct link));
+    size_t count = 0;
+    if (table != NULL) {
+        unsigned long long dev, ino;
+        unsigned int index;
+        while (count < MAX_LINKS && fscanf(in, "%llu %llu %u", &dev, &ino, &index) == 3) {
+            table[count].dev = dev;
+            table[count].ino = ino;
+            table[count].index = index;
+            count++;
+        }
+    }
+    fclose(in);
+    if (count == 0) {
+        free(table);
+        return;
+    }
+    qsort(table, count, sizeof(struct link), compare_links);
+    strcpy(socket_name, name);
+    links = table;
+    link_count = count;
+}
+
+static const struct link *find(const struct stat *st) {
+    struct link key = {(uint64_t) st->st_dev, (uint64_t) st->st_ino, 0};
+    return bsearch(&key, links, link_count, sizeof(struct link), compare_links);
+}
+
+/* Asks the add-on for the real file behind placeholder number [index]. */
+static int fetch(uint32_t index) {
+    int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (s < 0) return -1;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    size_t len = strlen(socket_name);
+    /* Abstract namespace: leading NUL byte, no file on disk. */
+    memcpy(addr.sun_path + 1, socket_name, len);
+    socklen_t addr_len = (socklen_t) (offsetof(struct sockaddr_un, sun_path) + 1 + len);
+    if (connect(s, (struct sockaddr *) &addr, addr_len) != 0) {
+        close(s);
+        return -1;
+    }
+    char request[32];
+    int n = snprintf(request, sizeof(request), "%u\n", index);
+    if (write(s, request, (size_t) n) != n) {
+        close(s);
+        return -1;
+    }
+    char reply = 0;
+    struct iovec iov = {&reply, 1};
+    char control[CMSG_SPACE(sizeof(int))];
+    memset(control, 0, sizeof(control));
+    struct msghdr msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control;
+    msg.msg_controllen = sizeof(control);
+    ssize_t got;
+    do {
+        got = recvmsg(s, &msg, MSG_CMSG_CLOEXEC);
+    } while (got < 0 && errno == EINTR);
+    close(s);
+    if (got != 1 || reply != 'K') return -1;
+    for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c != NULL; c = CMSG_NXTHDR(&msg, c)) {
+        if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
+            int fd;
+            memcpy(&fd, CMSG_DATA(c), sizeof(int));
+            return fd;
+        }
+    }
+    return -1;
+}
+
+/* After an open: if [fd] is a placeholder opened read-only, swap in the real file. */
+static int swap_in(int fd, int flags) {
+    if (fd < 0 || link_count == 0 || (flags & O_ACCMODE) != O_RDONLY || (flags & O_DIRECTORY)) return fd;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fd;
+    const struct link *l = find(&st);
+    if (l == NULL) return fd;
+    int saved = errno;
+    int real = fetch(l->index);
+    if (real >= 0) {
+        int fd_flags = fcntl(fd, F_GETFD);
+        int status_flags = fcntl(fd, F_GETFL);
+        /* dup3 keeps the descriptor number the caller already has. */
+        if (dup3(real, fd, (fd_flags & FD_CLOEXEC) ? O_CLOEXEC : 0) == fd) {
+            if (status_flags >= 0) fcntl(fd, F_SETFL, status_flags & (O_APPEND | O_NONBLOCK));
+        }
+        close(real);
+    }
+    errno = saved;
+    return fd;
+}
+
+static mode_t mode_arg(int flags, va_list ap) {
+    if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) return (mode_t) va_arg(ap, int);
+    return 0;
+}
+
+__attribute__((visibility("default"))) int open(const char *path, int flags, ...) {
+    pthread_once(&load_once, load);
+    va_list ap;
+    va_start(ap, flags);
+    mode_t mode = mode_arg(flags, ap);
+    va_end(ap);
+    if (real_open == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return swap_in(real_open(path, flags, mode), flags);
+}
+
+__attribute__((visibility("default"))) int open64(const char *path, int flags, ...) {
+    pthread_once(&load_once, load);
+    va_list ap;
+    va_start(ap, flags);
+    mode_t mode = mode_arg(flags, ap);
+    va_end(ap);
+    open_fn f = real_open64 != NULL ? real_open64 : real_open;
+    if (f == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return swap_in(f(path, flags, mode), flags);
+}
+
+__attribute__((visibility("default"))) int openat(int dirfd, const char *path, int flags, ...) {
+    pthread_once(&load_once, load);
+    va_list ap;
+    va_start(ap, flags);
+    mode_t mode = mode_arg(flags, ap);
+    va_end(ap);
+    if (real_openat == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return swap_in(real_openat(dirfd, path, flags, mode), flags);
+}
+
+__attribute__((visibility("default"))) int openat64(int dirfd, const char *path, int flags, ...) {
+    pthread_once(&load_once, load);
+    va_list ap;
+    va_start(ap, flags);
+    mode_t mode = mode_arg(flags, ap);
+    va_end(ap);
+    openat_fn f = real_openat64 != NULL ? real_openat64 : real_openat;
+    if (f == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return swap_in(f(dirfd, path, flags, mode), flags);
+}
+
+/* Fortified variants that bionic headers route open() to. */
+__attribute__((visibility("default"))) int __open_2(const char *path, int flags) {
+    pthread_once(&load_once, load);
+    if (real___open_2 != NULL) return swap_in(real___open_2(path, flags), flags);
+    if (real_open == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return swap_in(real_open(path, flags, 0), flags);
+}
+
+__attribute__((visibility("default"))) int __openat_2(int dirfd, const char *path, int flags) {
+    pthread_once(&load_once, load);
+    if (real___openat_2 != NULL) return swap_in(real___openat_2(dirfd, path, flags), flags);
+    if (real_openat == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return swap_in(real_openat(dirfd, path, flags, 0), flags);
+}

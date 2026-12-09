@@ -190,8 +190,9 @@ public final class RunGameActivity extends AppCompatActivity {
         long seconds = (android.os.SystemClock.elapsedRealtime() - gameStartedAt) / 1000;
         if (seconds < 20 && windowsDataPlugin) {
             showError("The game closed right after it started. It uses a Windows-only plugin "
-                    + "(a .tpm file) that usually decrypts its game data, so it cannot run "
-                    + "on Android."
+                    + "(a .tpm file) that usually decrypts its game data, so the KiriKiri add-on "
+                    + "cannot run it. In PCPlay, open this game's menu and choose \"Play with\" > "
+                    + "\"Windows add-on\": the game then runs its own plugin."
                     + (diagnosticsAllowed() ? " Tap \"Show log\" if you want to check." : ""));
         } else if (seconds < 20) {
             showError("The game closed right after it started. The engine may not support "

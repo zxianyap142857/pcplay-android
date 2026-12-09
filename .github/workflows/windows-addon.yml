@@ -1,0 +1,143 @@
+name: Build Windows add-on
+
+# Builds the PCPlay Windows add-on APK (Wine + Box64) from Winlator Cmod
+# (https://github.com/coffincolors/winlator, MIT license) at the commit pinned
+# in addons/windows/winlator-cmod.ref, with PCPlay's overlay applied on top.
+#
+# Winlator Cmod keeps its big system files (Wine image, Proton) in Git LFS.
+# The build takes them from the matching Winlator Cmod release APK instead,
+# checked against the SHA-256 below and against the checksums the pinned
+# source records for each file.
+#
+# Download the APK from the run's "Artifacts" section. It is large (several
+# hundred MB) because it carries Wine.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'addons/windows/**'
+      - '.github/workflows/windows-addon.yml'
+      - 'scripts/sign-test-apk.sh'
+      - 'scripts/maven-mirror.init.gradle'
+  pull_request:
+    paths:
+      - 'addons/windows/**'
+      - '.github/workflows/windows-addon.yml'
+      - 'scripts/sign-test-apk.sh'
+      - 'scripts/maven-mirror.init.gradle'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-addon-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: "27.0.12077973"
+  # Winlator Cmod v13.1.1, built from the pinned commit.
+  CMOD_APK_URL: https://github.com/coffincolors/winlator/releases/download/cmod_v13.1/Winlator-Cmod-v13.1.1.apk
+  CMOD_APK_SHA256: a106e46f3da92263df269fcd1e2b4712b3a35f89e0aaa202e2b6821ab64a1fda
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned Winlator Cmod version
+        run: |
+          ref=$(tr -d '[:space:]' < addons/windows/winlator-cmod.ref)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "winlator-cmod.ref must be a full commit id"; exit 1; }
+          echo "CMOD_REF=$ref" >> "$GITHUB_ENV"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Get Winlator Cmod source
+        uses: actions/checkout@v4
+        with:
+          repository: coffincolors/winlator
+          ref: ${{ env.CMOD_REF }}
+          path: winlator
+          submodules: recursive
+          lfs: false
+          persist-credentials: false
+
+      - name: Get Winlator Cmod system files (release APK, checksum checked)
+        run: |
+          curl -fsSL --retry 4 --retry-delay 15 -o "$RUNNER_TEMP/cmod.apk" "$CMOD_APK_URL"
+          echo "$CMOD_APK_SHA256  $RUNNER_TEMP/cmod.apk" | sha256sum -c -
+
+      - name: Put system files in place
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd xz-utils
+          python3 -I addons/windows/fix_assets.py winlator "$RUNNER_TEMP/cmod.apk"
+          rm -f "$RUNNER_TEMP/cmod.apk"
+
+      - name: Apply PCPlay overlay
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: bash addons/windows/apply-overlay.sh "$GITHUB_WORKSPACE/winlator"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            winlator/**/*.gradle*
+            winlator/**/gradle-wrapper.properties
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install build tools
+        run: sdkmanager 'platforms;android-34' 'build-tools;35.0.0' "ndk;$NDK_VERSION" 'cmake;3.22.1'
+
+      - name: Build add-on APK (debug)
+        run: |
+          cd winlator
+          chmod +x gradlew
+          # Maven Central sometimes answers "429 Too Many Requests" to shared
+          # CI machines; the init script prefers Google's mirror, and we retry.
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --max-workers=4 -Dorg.gradle.jvmargs=-Xmx6g \
+              --init-script "$GITHUB_WORKSPACE/scripts/maven-mirror.init.gradle" \
+              :app:assembleDebug; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "Build attempt $attempt failed; retrying in $((attempt * 90)) s"
+            sleep $((attempt * 90))
+          done
+          cd ..
+          mkdir -p out
+          cp winlator/app/build/outputs/apk/debug/app-debug.apk out/pcplay-windows-addon-debug.apk
+          cp winlator/LICENSE out/WINLATOR-CMOD-LICENSE.txt
+          cp addons/windows/README.md out/README.md
+          unzip -l out/pcplay-windows-addon-debug.apk | grep -q 'lib/arm64-v8a/libpcplayfiles.so'
+          ls -la out
+
+      - name: Sign add-on APK with the fixed test key
+        env:
+          PCPLAY_TEST_KEYSTORE_BASE64: ${{ secrets.PCPLAY_TEST_KEYSTORE_BASE64 }}
+          PCPLAY_TEST_KEYSTORE_PASSWORD: ${{ secrets.PCPLAY_TEST_KEYSTORE_PASSWORD }}
+        run: bash scripts/sign-test-apk.sh out/pcplay-windows-addon-debug.apk
+
+      - name: Upload add-on APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcplay-windows-addon-debug-apk
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
