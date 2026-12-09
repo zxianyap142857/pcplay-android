@@ -16,8 +16,10 @@
 
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
 
-    <!-- Wine's network setup reads the active network's DNS server (read only). -->
+    <!-- Wine's network setup reads the active network's DNS server and the
+         phone's Wi-Fi address (read only; Winlator stops without them). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
