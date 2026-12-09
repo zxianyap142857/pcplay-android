@@ -58,19 +58,18 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL || true
           df -h /
 
+      # Plain git instead of actions/checkout: Winlator's tree has an "sdl2"
+      # submodule entry with no URL, which actions/checkout cannot handle.
+      # Only the OpenXR submodule is needed for the build.
       - name: Get Winlator Cmod source
-        uses: actions/checkout@v4
-        with:
-          repository: coffincolors/winlator
-          ref: ${{ env.CMOD_REF }}
-          path: winlator
-          lfs: false
-          persist-credentials: false
-
-      # Only the OpenXR submodule is listed in .gitmodules; Winlator's tree also
-      # has an unlisted "sdl2" entry that the build does not use.
-      - name: Get Winlator's OpenXR submodule
-        run: git -C winlator submodule update --init --depth 1 app/src/main/cpp/OpenXR-SDK
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: |
+          git init -q winlator
+          git -C winlator remote add origin https://github.com/coffincolors/winlator.git
+          git -C winlator fetch -q --depth 1 origin "$CMOD_REF"
+          git -C winlator checkout -q FETCH_HEAD
+          git -C winlator submodule update --init --depth 1 app/src/main/cpp/OpenXR-SDK
 
       - name: Get Winlator Cmod system files (release APK, checksum checked)
         run: |
