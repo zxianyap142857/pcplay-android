@@ -37,10 +37,20 @@ public final class LogActivity extends AppCompatActivity {
         heading.setText("KiriKiri add-on log");
         root.addView(heading);
 
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton copyShort = new MaterialButton(this);
+        copyShort.setText("Copy short log");
+        copyShort.setEnabled(false);
+        buttons.addView(copyShort);
         MaterialButton copy = new MaterialButton(this);
-        copy.setText("Copy log");
+        copy.setText("Copy full log");
         copy.setEnabled(false);
-        root.addView(copy, new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gap.setMarginStart(pad);
+        buttons.addView(copy, gap);
+        root.addView(buttons, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView log = new TextView(this);
@@ -55,8 +65,15 @@ public final class LogActivity extends AppCompatActivity {
 
         new Thread(() -> {
             String text = Diagnostics.collect(this);
+            String shortText = Diagnostics.collectShort(this);
             main.post(() -> {
                 log.setText(text);
+                copyShort.setEnabled(true);
+                copyShort.setOnClickListener(v -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("KiriKiri add-on short log", shortText));
+                    copyShort.setText("Copied");
+                });
                 copy.setEnabled(true);
                 copy.setOnClickListener(v -> {
                     ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
