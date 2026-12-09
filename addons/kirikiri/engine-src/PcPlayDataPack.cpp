@@ -6,6 +6,7 @@
 #include "ncbind.hpp"
 #include "StorageIntf.h"
 #include "UtilStreams.h"
+#include "tjsDictionary.h"
 #include "GraphicsLoaderIntf.h"
 #include "LayerBitmapIntf.h"
 #include "LayerIntf.h"
@@ -246,13 +247,22 @@ struct PcPlayDataPack {
         if(numparams > 3 && param[3]->Type() != tvtVoid)
             component = static_cast<tjs_int>(static_cast<tjs_int64>(*param[3]));
         tTVPMemoryStream mem;
-        if(ext.StartsWith(TJS_W("png"))) {
-            TVPSaveAsPNG(nullptr, &mem, layer->GetMainImage(),
-                         ttstr(component == 3 ? TJS_W("png24") : TJS_W("png")), nullptr);
-        } else {
-            TVPSaveAsJPG(nullptr, &mem, layer->GetMainImage(),
-                         ttstr(TJS_W("jpg")) + ttstr(quality), nullptr);
+        // The JPEG writer reads its options from a metadata dictionary and
+        // does not accept a null one, so always pass an empty dictionary.
+        iTJSDispatch2 *meta = TJSCreateDictionaryObject();
+        try {
+            if(ext.StartsWith(TJS_W("png"))) {
+                TVPSaveAsPNG(nullptr, &mem, layer->GetMainImage(),
+                             ttstr(component == 3 ? TJS_W("png24") : TJS_W("png")), meta);
+            } else {
+                TVPSaveAsJPG(nullptr, &mem, layer->GetMainImage(),
+                             ttstr(TJS_W("jpg")) + ttstr(quality), meta);
+            }
+        } catch(...) {
+            meta->Release();
+            throw;
         }
+        meta->Release();
         if(result)
             *result = tTJSVariant(
                 static_cast<const tjs_uint8 *>(mem.GetInternalBuffer()),

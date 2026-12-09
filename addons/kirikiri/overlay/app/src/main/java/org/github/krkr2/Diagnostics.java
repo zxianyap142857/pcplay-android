@@ -79,6 +79,45 @@ final class Diagnostics {
         }
     }
 
+    /**
+     * A short log that fits in a chat message: exit reasons, the error lines of
+     * the newest engine log and its last lines, without the storage probe.
+     */
+    static String collectShort(Context context) {
+        File current = new File(context.getFilesDir(), ENGINE_LOG);
+        File log = current.isFile() ? current : new File(context.getFilesDir(), PREVIOUS_ENGINE_LOG);
+        StringBuilder out = new StringBuilder();
+        out.append("== How the game process ended ==\n").append(exitInfo(context)).append('\n');
+        String[] lines = tail(log, 400_000).split("\n");
+        java.util.List<String> errors = new java.util.ArrayList<>();
+        java.util.List<String> recent = new java.util.ArrayList<>();
+        for (String line : lines) {
+            if (line.contains("[pcplay] exists?") || line.contains("Rebuilding Auto Path")
+                    || line.contains("file(s) found")) {
+                continue;
+            }
+            String lower = line.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("error") || lower.contains("exception") || lower.contains("does not exist")
+                    || lower.contains("message box") || lower.contains("failed") || line.contains("失敗")) {
+                errors.add(line);
+            }
+            recent.add(line);
+        }
+        out.append("== Errors (newest 40) ==\n");
+        for (int i = Math.max(0, errors.size() - 40); i < errors.size(); i++) {
+            out.append(cut(errors.get(i))).append('\n');
+        }
+        out.append("\n== Last 80 lines ==\n");
+        for (int i = Math.max(0, recent.size() - 80); i < recent.size(); i++) {
+            out.append(cut(recent.get(i))).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static String cut(String line) {
+        return line.length() > 300 ? line.substring(0, 300) + "…" : line;
+    }
+
     /** Exit reasons, the newest engine log (or the previous one) and logcat. */
     static String collect(Context context) {
         File current = new File(context.getFilesDir(), ENGINE_LOG);
