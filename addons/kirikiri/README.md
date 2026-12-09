@@ -25,7 +25,7 @@ downloads it at the commit pinned in `krkr2.ref`, applies `overlay/`, and builds
 | `patches/win32dialog_compat.py` | Engine patch: `WIN32Dialog.messageBox` takes the real plugin's form (window, text, caption, `MB_*`), shows matching buttons and returns `ID*`. |
 | `patches/regexp_hex_escape.py` | Engine patch: `\xHHHH` in RegExp patterns means the character U+HHHH (Oniguruma read it as a raw byte and failed with "too short multibyte code string"). |
 | `patches/glitch_effect_stub.py` | Engine patch: a built-in `GlitchEffect.dll` whose `Layer.glitchCopy` draws the picture without the glitch distortion, so games that use the Windows plugin (for example 犯罪边界) do not stop with `Member "glitchCopy" does not exist`. |
-| `patches/data_pack.py` + `engine-src/PcPlayDataPack*` | Engine patch: built-in `Scripts.loadDataPack` / `Scripts.saveDataPack` / `Scripts.makeDataPackDigest` and `Storages.saveOctet` for unencrypted "TJS/ns0" data packs (.pbd), loaded at start. Games such as 犯罪边界 keep character-layer data in these; without it character pictures are missing. Encrypted packs are not supported. |
+| `patches/data_pack.py` + `engine-src/PcPlayDataPack*` | Engine patch: built-in `Scripts.loadDataPack` / `Scripts.saveDataPack` / `Scripts.makeDataPackDigest` / `Scripts.makeDataPackThumb` and `Storages.saveOctet` for unencrypted "TJS/ns0" data packs (.pbd), loaded at start. Games such as 犯罪边界 keep character-layer data in these; without it character pictures are missing. Encrypted packs are not supported. |
 
 ## How a game starts
 

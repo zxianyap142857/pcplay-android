@@ -5,6 +5,10 @@
 // supported; encrypted ones raise a script error as before.
 #include "ncbind.hpp"
 #include "StorageIntf.h"
+#include "UtilStreams.h"
+#include "GraphicsLoaderIntf.h"
+#include "LayerBitmapIntf.h"
+#include "LayerIntf.h"
 #include "PcPlayDataPackCore.h"
 
 #include <memory>
@@ -210,6 +214,51 @@ struct PcPlayDataPack {
         if(result) *result = static_cast<tjs_int64>(h);
         return TJS_S_OK;
     }
+
+    // makeDataPackThumb(layer, ext [, quality [, component]]) -> Octet holding
+    // the layer's image encoded as JPEG (default) or PNG, for save thumbnails.
+    static tjs_error thumb(tTJSVariant *result, tjs_int numparams,
+                           tTJSVariant **param, iTJSDispatch2 *) {
+        if(numparams < 1) return TJS_E_BADPARAMCOUNT;
+        tTJSNI_BaseLayer *layer = nullptr;
+        if(param[0]->Type() == tvtObject) {
+            tTJSVariantClosure clo = param[0]->AsObjectClosureNoAddRef();
+            if(clo.Object &&
+               TJS_FAILED(clo.Object->NativeInstanceSupport(
+                   TJS_NIS_GETINSTANCE, tTJSNC_Layer::ClassID,
+                   (iTJSNativeInstance **)&layer)))
+                layer = nullptr;
+        }
+        if(!layer || !layer->GetMainImage())
+            TVPThrowExceptionMessage(TJS_W("makeDataPackThumb: a layer is required"));
+        ttstr ext = TJS_W("jpg");
+        if(numparams > 1 && param[1]->Type() == tvtString) {
+            ext = ttstr(*param[1]);
+            ext.ToLowerCase();
+        }
+        tjs_int quality = 90;
+        if(numparams > 2 && param[2]->Type() != tvtVoid) {
+            quality = static_cast<tjs_int>(static_cast<tjs_int64>(*param[2]));
+            if(quality < 1) quality = 1;
+            if(quality > 100) quality = 100;
+        }
+        tjs_int component = 0;
+        if(numparams > 3 && param[3]->Type() != tvtVoid)
+            component = static_cast<tjs_int>(static_cast<tjs_int64>(*param[3]));
+        tTVPMemoryStream mem;
+        if(ext.StartsWith(TJS_W("png"))) {
+            TVPSaveAsPNG(nullptr, &mem, layer->GetMainImage(),
+                         ttstr(component == 3 ? TJS_W("png24") : TJS_W("png")), nullptr);
+        } else {
+            TVPSaveAsJPG(nullptr, &mem, layer->GetMainImage(),
+                         ttstr(TJS_W("jpg")) + ttstr(quality), nullptr);
+        }
+        if(result)
+            *result = tTJSVariant(
+                static_cast<const tjs_uint8 *>(mem.GetInternalBuffer()),
+                static_cast<tjs_uint>(mem.GetSize()));
+        return TJS_S_OK;
+    }
 };
 
 // Storages.saveOctet(storage, octet): writes the octet's bytes to a file.
@@ -238,4 +287,5 @@ NCB_ATTACH_CLASS(PcPlayDataPack, Scripts) {
     RawCallback(TJS_W("loadDataPack"), &PcPlayDataPack::load, TJS_STATICMEMBER);
     RawCallback(TJS_W("saveDataPack"), &PcPlayDataPack::save, TJS_STATICMEMBER);
     RawCallback(TJS_W("makeDataPackDigest"), &PcPlayDataPack::digest, TJS_STATICMEMBER);
+    RawCallback(TJS_W("makeDataPackThumb"), &PcPlayDataPack::thumb, TJS_STATICMEMBER);
 };
