@@ -64,9 +64,13 @@ jobs:
           repository: coffincolors/winlator
           ref: ${{ env.CMOD_REF }}
           path: winlator
-          submodules: recursive
           lfs: false
           persist-credentials: false
+
+      # Only the OpenXR submodule is listed in .gitmodules; Winlator's tree also
+      # has an unlisted "sdl2" entry that the build does not use.
+      - name: Get Winlator's OpenXR submodule
+        run: git -C winlator submodule update --init --depth 1 app/src/main/cpp/OpenXR-SDK
 
       - name: Get Winlator Cmod system files (release APK, checksum checked)
         run: |
