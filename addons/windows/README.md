@@ -42,6 +42,7 @@ repository: GitHub Actions downloads it at the commit pinned in
 | `patches/exit_to_pcplay.py` | Leaving the game closes the add-on and returns to PCPlay. |
 | `patches/esc_button.py` | Shows the ESC button on the game screen. |
 | `patches/no_terminal.py` | Winlator's Linux terminal (a debugging tool) is not part of the add-on; its menu entry does nothing. |
+| `patches/no_evshim_build.py` | Skips building Winlator's controller shim, whose SDL2 source Winlator does not publish; Wine uses the copy in the system files. |
 | `patches/preload_library.py` | Builds `libpcplayfiles.so` with Winlator's native code. |
 | `patches/wine_versions.py` | Keeps only Proton 9 x86_64 (the Arm64EC build is left out to save space). |
 | `patches/package_paths.py`, `fix_assets.py` | The add-on's own package name, `io.pcplay.windows` (same length as Winlator's, because Wine's system files have the app folder built in), so it installs next to Winlator Cmod. |
