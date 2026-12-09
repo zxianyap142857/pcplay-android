@@ -1,0 +1,142 @@
+name: Build YU-RIS add-on
+
+# Builds the PCPlay YU-RIS add-on APK from the yuris-kernel engine
+# (https://github.com/NotFaceGUI/yuris-kernel) at the commit pinned in
+# addons/yuris/yuris-kernel.ref, with PCPlay's patches and screens on top.
+#
+# A build without cache compiles FFmpeg (for game movies) and the Rust engine
+# and takes about 30 minutes. Later builds reuse the cache.
+# Download the APK from the run's "Artifacts" section.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'addons/yuris/**'
+      - '.github/workflows/yuris-addon.yml'
+      - 'scripts/sign-test-apk.sh'
+      - 'scripts/maven-mirror.init.gradle'
+  pull_request:
+    paths:
+      - 'addons/yuris/**'
+      - '.github/workflows/yuris-addon.yml'
+      - 'scripts/sign-test-apk.sh'
+      - 'scripts/maven-mirror.init.gradle'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yuris-addon-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ABI: arm64-v8a # Snapdragon and most current phones
+  NDK_VERSION: "28.0.13004108"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned yuris-kernel version
+        run: |
+          ref=$(tr -d '[:space:]' < addons/yuris/yuris-kernel.ref)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "yuris-kernel.ref must be a full commit id"; exit 1; }
+          echo "KERNEL_REF=$ref" >> "$GITHUB_ENV"
+
+      - name: Get yuris-kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: NotFaceGUI/yuris-kernel
+          ref: ${{ env.KERNEL_REF }}
+          path: yuris-kernel
+          persist-credentials: false
+
+      - name: Apply PCPlay patches and make the add-on project
+        run: bash addons/yuris/apply-overlay.sh yuris-kernel build/yuris-addon
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y nasm yasm pkg-config make
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      # Compiled Rust libraries are cached between runs. Build output only, no secrets.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yuris-kernel
+          key: android-${{ env.ABI }}
+
+      - name: Restore FFmpeg libraries
+        id: ffcache
+        uses: actions/cache/restore@v4
+        with:
+          path: yuris-kernel/third_party/ffmpeg/android
+          key: ffmpeg-android-${{ env.ABI }}-${{ env.NDK_VERSION }}-${{ hashFiles('yuris-kernel/tools/android/build-ffmpeg.sh') }}
+
+      - name: Build FFmpeg libraries (movies; LGPL parts only)
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        run: bash yuris-kernel/tools/android/build-ffmpeg.sh "$ABI"
+
+      - name: Save FFmpeg libraries
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: yuris-kernel/third_party/ffmpeg/android
+          key: ffmpeg-android-${{ env.ABI }}-${{ env.NDK_VERSION }}-${{ hashFiles('yuris-kernel/tools/android/build-ffmpeg.sh') }}
+
+      - name: Build engine library
+        run: |
+          YURIS_SO_ONLY=1 bash yuris-kernel/tools/android/build.sh "$ABI"
+          mkdir -p build/yuris-addon/app/src/main/jniLibs
+          cp -R "yuris-kernel/android/app/src/main/jniLibs/$ABI" build/yuris-addon/app/src/main/jniLibs/
+
+      - name: Build add-on APK (debug)
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon -p build/yuris-addon \
+              --init-script "$GITHUB_WORKSPACE/scripts/maven-mirror.init.gradle" :app:assembleDebug; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "Build attempt $attempt failed; retrying in $((attempt * 90)) s"
+            sleep $((attempt * 90))
+          done
+          mkdir -p out
+          cp build/yuris-addon/app/build/outputs/apk/debug/app-debug.apk out/pcplay-yuris-addon-debug.apk
+          cp yuris-kernel/LICENSE out/YURIS-KERNEL-LICENSE.txt
+          cp yuris-kernel/THIRD-PARTY-NOTICES.md out/YURIS-KERNEL-THIRD-PARTY-NOTICES.md
+          cp addons/yuris/README.md out/README.md
+
+      - name: Sign add-on APK with the fixed test key
+        env:
+          PCPLAY_TEST_KEYSTORE_BASE64: ${{ secrets.PCPLAY_TEST_KEYSTORE_BASE64 }}
+          PCPLAY_TEST_KEYSTORE_PASSWORD: ${{ secrets.PCPLAY_TEST_KEYSTORE_PASSWORD }}
+        run: bash scripts/sign-test-apk.sh out/pcplay-yuris-addon-debug.apk
+
+      - name: Upload add-on APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcplay-yuris-addon-debug-apk
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14

@@ -41,6 +41,10 @@ object EngineDetector {
 
         // Native-engine candidates.
         if (anyExt("xp3")) return Result(Engine.KIRIKIRI, ".xp3 archives")
+        if (anyExt("ypf")) return Result(Engine.YURIS, ".ypf archives")
+        if (anyExt("ybn") && anyPath { it.startsWith("ysbin/") || it.contains("/ysbin/") }) {
+            return Result(Engine.YURIS, "ysbin script folder")
+        }
         if (anyName("nscript.dat", "nscr_sec.dat", "arc.nsa", "0.txt", "00.txt") &&
             !anyName("scene.pck")
         ) {
@@ -52,7 +56,6 @@ object EngineDetector {
         if (anyName("bgi.exe")) return Result(Engine.BGI, "BGI.exe")
         if (anyExt("int") && anyExt("exe")) return Result(Engine.CATSYSTEM2, ".int archives")
         if (anyExt("pfs")) return Result(Engine.ARTEMIS, ".pfs archives")
-        if (anyExt("ypf")) return Result(Engine.YURIS, ".ypf archives")
         if (anyPath { it.contains("binaries/win64/") } && anyExt("pak")) {
             return Result(Engine.UNREAL, "Binaries/Win64 and .pak files")
         }
