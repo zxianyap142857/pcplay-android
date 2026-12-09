@@ -14,6 +14,8 @@ class EngineDetectorTest {
     @Test fun catSystem() = assertEquals(Engine.CATSYSTEM2, detect("game.exe", "scene.int", "image.int"))
     @Test fun artemis() = assertEquals(Engine.ARTEMIS, detect("game.exe", "root.pfs"))
     @Test fun yuris() = assertEquals(Engine.YURIS, detect("game.exe", "pac/bn.ypf"))
+    @Test fun yurisLooseScripts() = assertEquals(Engine.YURIS, detect("game.exe", "ysbin/yst00000.ybn", "ysbin/ysc.ybn"))
+    @Test fun yurisHasOwnAddon() = assertEquals(PluginFamily.YURIS, EngineDetector.detect(listOf("game.exe", "bn.ypf")).engine.family)
     @Test fun unity() = assertEquals(Engine.UNITY, detect("Game.exe", "UnityPlayer.dll", "Game_Data/globalgamemanagers"))
     @Test fun unreal() = assertEquals(Engine.UNREAL, detect("Game.exe", "Game/Binaries/Win64/Game.exe", "Game/Content/Paks/Game.pak"))
     @Test fun renpyIsJoiPlay() = assertEquals(PluginFamily.JOIPLAY, EngineDetector.detect(listOf("DDLC.exe", "game/scripts.rpa", "renpy/main.py")).engine.family)

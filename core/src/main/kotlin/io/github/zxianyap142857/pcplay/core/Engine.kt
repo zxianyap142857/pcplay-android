@@ -7,6 +7,7 @@ package io.github.zxianyap142857.pcplay.core
  */
 enum class PluginFamily(val id: String, val displayName: String) {
     KIRIKIRI("kirikiri", "KiriKiri add-on"),
+    YURIS("yuris", "YU-RIS add-on"),
     WINDOWS("windows", "Windows add-on (Wine + Box64)"),
     GODOT("godot", "Godot add-on"),
     NSCRIPTER("nscripter", "NScripter add-on"),
@@ -25,6 +26,7 @@ enum class PluginFamily(val id: String, val displayName: String) {
 /** A game engine the detector can recognise. The [id] is stored in the database, so never rename it. */
 enum class Engine(val id: String, val displayName: String, val family: PluginFamily) {
     KIRIKIRI("kirikiri", "KiriKiri", PluginFamily.KIRIKIRI),
+    YURIS("yuris", "YU-RIS", PluginFamily.YURIS),
     NSCRIPTER("nscripter", "NScripter", PluginFamily.NSCRIPTER),
     GODOT("godot", "Godot", PluginFamily.GODOT),
 
@@ -32,7 +34,6 @@ enum class Engine(val id: String, val displayName: String, val family: PluginFam
     BGI("bgi", "BGI / Ethornell", PluginFamily.WINDOWS),
     CATSYSTEM2("catsystem2", "CatSystem2", PluginFamily.WINDOWS),
     ARTEMIS("artemis", "Artemis", PluginFamily.WINDOWS),
-    YURIS("yuris", "YU-RIS", PluginFamily.WINDOWS),
     UNITY("unity", "Unity (Windows)", PluginFamily.WINDOWS),
     UNREAL("unreal", "Unreal (experimental)", PluginFamily.WINDOWS),
     WINDOWS_OTHER("windows", "Windows program", PluginFamily.WINDOWS),

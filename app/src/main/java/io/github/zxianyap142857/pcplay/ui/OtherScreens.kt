@@ -90,7 +90,8 @@ private data class AddonInfo(val family: PluginFamily, val engines: String, val 
 
 private val ADDONS = listOf(
     AddonInfo(PluginFamily.KIRIKIRI, "KiriKiri 2 / Z (.xp3)", "Phase 1"),
-    AddonInfo(PluginFamily.WINDOWS, "Siglus, BGI, CatSystem2, Artemis, YU-RIS, Unity and other Windows games", "Phase 2-3"),
+    AddonInfo(PluginFamily.YURIS, "YU-RIS (.ypf), for example Liquid games. Standard script key only", "Phase 2"),
+    AddonInfo(PluginFamily.WINDOWS, "Siglus, BGI, CatSystem2, Artemis, Unity and other Windows games", "Phase 3"),
     AddonInfo(PluginFamily.GODOT, "Godot (.pck)", "Phase 4"),
     AddonInfo(PluginFamily.NSCRIPTER, "NScripter / ONScripter", "Later"),
 )

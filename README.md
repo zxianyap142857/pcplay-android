@@ -10,7 +10,8 @@ Ren'Py, RPG Maker, TyranoScript and HTML5 games are recognised but left to JoiPl
 | Add-on | Engines | Status |
 |---|---|---|
 | KiriKiri | KiriKiri 2 / Z (`.xp3`) | Phase 1 |
-| Windows (Wine + Box64) | Siglus, BGI, CatSystem2, Artemis, YU-RIS, Unity, other `.exe` | Phase 2-3 |
+| YU-RIS | YU-RIS (`.ypf`), e.g. Liquid games; standard script key only. See [addons/yuris](addons/yuris/README.md) | Phase 2 |
+| Windows (Wine + Box64) | Siglus, BGI, CatSystem2, Artemis, Unity, other `.exe` | Phase 3 |
 | Godot | Godot (`.pck`) | Phase 4 |
 | NScripter | NScripter / ONScripter | Later |
 
