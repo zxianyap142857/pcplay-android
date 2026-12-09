@@ -55,6 +55,8 @@ public final class RunGameActivity extends AppCompatActivity {
     private static final String PREFS = "pcplay_windows";
     private static final String PREF_CONTAINER_ID = "container_id";
     private static final String CONTAINER_NAME = "PCPlay";
+    private static final String PREF_EXE = "exe:";
+    private static final String PREF_EARLY_EXIT = "early_exit:";
     /** Japanese games need a Japanese locale for their text and file names. */
     static final String GAME_LOCALE = "ja_JP.UTF-8";
     /** Windows parts visual novels commonly use: movies (DirectShow) and sound. */
@@ -150,12 +152,76 @@ public final class RunGameActivity extends AppCompatActivity {
                             + GameMirror.readable(total) + " · " + percent + "%", percent);
                 }
             });
-            String exe = GameExe.pick(prepared.folder, chosenExe);
+            String exe = GameExe.validChoice(prepared.folder, chosenExe);
             if (exe == null) {
-                fail("No Windows program (.exe) that starts the game was found in this folder.");
-                release();
-                return;
+                java.util.List<String> candidates = GameExe.candidates(prepared.folder);
+                String saved = GameExe.validChoice(prepared.folder, prefs().getString(PREF_EXE + gameId, null));
+                boolean ask = candidates.size() > 1
+                        && (saved == null || prefs().getBoolean(PREF_EARLY_EXIT + gameId, false));
+                if (candidates.isEmpty()) {
+                    fail("No Windows program (.exe) that starts the game was found in this folder.");
+                    release();
+                    return;
+                }
+                if (ask) {
+                    main.post(() -> askForExe(prepared, candidates, saved));
+                    return;
+                }
+                exe = saved != null ? saved : candidates.get(0);
             }
+            startPrepared(prepared, exe);
+        } catch (GameMirror.MirrorException userFacing) {
+            fail(userFacing.getMessage());
+            release();
+        } catch (Exception unexpected) {
+            Log.w(TAG, "Preparing the game failed: " + unexpected.getClass().getSimpleName());
+            fail("The game could not be prepared. Check the phone's free space and try again.");
+            release();
+        }
+    }
+
+    /**
+     * Several programs could start the game (for example a translation
+     * launcher next to the original .exe), or the last choice closed right
+     * away: let the person pick. The choice is remembered for this game.
+     */
+    private void askForExe(GameMirror.Result prepared, java.util.List<String> candidates, String saved) {
+        if (isFinishing()) {
+            release();
+            return;
+        }
+        boolean earlyExit = prefs().getBoolean(PREF_EARLY_EXIT + gameId, false);
+        String[] labels = new String[candidates.size()];
+        int checked = 0;
+        for (int i = 0; i < labels.length; i++) {
+            String rel = candidates.get(i);
+            long size = new File(prepared.folder, rel).length();
+            labels[i] = rel + "  (" + Math.max(1, size >> 20) + " MB)";
+            if (rel.equals(saved)) {
+                // After an early close, suggest a different program.
+                checked = earlyExit && labels.length > 1 ? (i == 0 ? 1 : 0) : i;
+            }
+        }
+        final int[] choice = {checked};
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(earlyExit ? "The game closed right away last time. Which program starts it?"
+                        : "Which program starts the game?")
+                .setSingleChoiceItems(labels, checked, (d, which) -> choice[0] = which)
+                .setPositiveButton("Start", (d, w) -> {
+                    String exe = candidates.get(choice[0]);
+                    prefs().edit().putString(PREF_EXE + gameId, exe).remove(PREF_EARLY_EXIT + gameId).apply();
+                    worker.execute(() -> startPrepared(prepared, exe));
+                })
+                .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                    release();
+                    finish();
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    private void startPrepared(GameMirror.Result prepared, String exe) {
+        try {
             FileBroker broker = FileBroker.start(this, folder, prepared.folder, prepared.linked);
             Log.i(TAG, "Game prepared: " + broker.linkedCount() + " big files read in place");
             if (diagnosticsAllowed()) {
@@ -182,7 +248,7 @@ public final class RunGameActivity extends AppCompatActivity {
         }
         post("Starting Windows…", -1);
         ContainerManager manager = new ContainerManager(this);
-        int savedId = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(PREF_CONTAINER_ID, 0);
+        int savedId = prefs().getInt(PREF_CONTAINER_ID, 0);
         Container existing = savedId > 0 ? manager.getContainerById(savedId) : null;
         if (existing != null) {
             launch(manager, existing, gameFolder, exe, broker);
@@ -206,7 +272,7 @@ public final class RunGameActivity extends AppCompatActivity {
                     release();
                     return;
                 }
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_CONTAINER_ID, container.id).apply();
+                prefs().edit().putInt(PREF_CONTAINER_ID, container.id).apply();
                 launch(manager, container, gameFolder, exe, broker);
             });
         } catch (Exception e) {
@@ -232,7 +298,9 @@ public final class RunGameActivity extends AppCompatActivity {
             File shortcut = new File(desktop, "pcplay-" + GameMirror.safeFolderName(gameId) + ".desktop");
             FileUtils.writeString(shortcut, desktopEntry(container, exe));
 
-            PcPlaySession.begin(this, broker);
+            prefs().edit().putString(PREF_EXE + gameId, new java.io.File(exe).getPath().replace('\\', '/'))
+                    .remove(PREF_EARLY_EXIT + gameId).apply();
+            PcPlaySession.begin(this, broker, gameId);
             Intent game = new Intent(this, XServerDisplayActivity.class)
                     .putExtra("container_id", container.id)
                     .putExtra("shortcut_path", shortcut.getPath())
@@ -274,6 +342,16 @@ public final class RunGameActivity extends AppCompatActivity {
                 + "container_id=" + container.id + "\n"
                 + "lc_all=" + GAME_LOCALE + "\n"
                 + "wincomponents=" + WIN_COMPONENTS + "\n";
+    }
+
+    private android.content.SharedPreferences prefs() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE);
+    }
+
+    /** The game screen closed within seconds: ask for the program again next time. */
+    static void markEarlyExit(android.content.Context context, String gameId) {
+        context.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean(PREF_EARLY_EXIT + gameId, true).commit();
     }
 
     @Override

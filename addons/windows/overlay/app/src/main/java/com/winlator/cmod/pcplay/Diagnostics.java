@@ -87,6 +87,12 @@ final class Diagnostics {
             log = new File(context.getFilesDir(), PcPlaySession.PREVIOUS_WINE_LOG);
         }
         out.append("\n--- wine (errors and last lines)\n").append(important(log));
+        File crash = new File(context.getFilesDir(), PcPlaySession.CRASH_FILE);
+        if (crash.isFile()) {
+            out.append("\n--- add-on crash\n").append(head(crash, 40));
+        }
+        out.append("\n--- how the add-on ended\n").append(exitInfo(context));
+        out.append("\n--- system log (add-on and Wine start)\n").append(logcat(true, 120));
         return out.toString();
     }
 
@@ -96,7 +102,84 @@ final class Diagnostics {
         out.append("\n--- full start info\n").append(head(new File(context.getFilesDir(), START_INFO), 400));
         File log = new File(context.getFilesDir(), PcPlaySession.WINE_LOG);
         out.append("\n--- full wine log\n").append(head(log, 4_000));
+        out.append("\n--- full system log\n").append(logcat(false, 1_500));
         return out.toString();
+    }
+
+    /** Why Android ended the add-on's process (Android 11+). */
+    private static String exitInfo(Context context) {
+        if (Build.VERSION.SDK_INT < 30) {
+            return "Not available before Android 11.\n";
+        }
+        StringBuilder sb = new StringBuilder();
+        try {
+            android.app.ActivityManager am = context.getSystemService(android.app.ActivityManager.class);
+            for (android.app.ApplicationExitInfo info : am.getHistoricalProcessExitReasons(context.getPackageName(), 0, 3)) {
+                sb.append(new java.util.Date(info.getTimestamp())).append("  reason=").append(info.getReason())
+                        .append("  status=").append(info.getStatus()).append("  ")
+                        .append(info.getDescription()).append('\n');
+            }
+        } catch (Exception e) {
+            sb.append("Could not read exit reasons.\n");
+        }
+        return sb.length() == 0 ? "No record.\n" : sb.toString();
+    }
+
+    /** Tags that matter when a game does not start. */
+    private static final String[] TAGS = {
+            "AndroidRuntime", "ProcessHelper", "XServerDisplayActivity", "BionicProgramLauncher",
+            "GuestProgramLauncher", "PCPlayWindows", "ImageFs", "ContainerManager", "linker", "DEBUG",
+            "XEnvironment", "WinHandler", "System.err"};
+
+    /**
+     * This app's own recent log lines (Android only lets an app read its own).
+     * [important] keeps warnings, errors and the start-up tags, and shortens
+     * long lines (Winlator logs the whole environment).
+     */
+    private static String logcat(boolean important, int maxLines) {
+        ArrayDeque<String> lines = new ArrayDeque<>();
+        try {
+            java.lang.Process p = new ProcessBuilder("logcat", "-d", "-t", "4000", "-v", "time")
+                    .redirectErrorStream(true).start();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                for (String line; (line = r.readLine()) != null; ) {
+                    if (important && !isImportant(line)) {
+                        continue;
+                    }
+                    lines.addLast(line.length() > 400 ? line.substring(0, 400) + "…" : line);
+                    if (lines.size() > maxLines) {
+                        lines.removeFirst();
+                    }
+                }
+            }
+        } catch (Exception e) {
+            return "(could not read)\n";
+        }
+        if (lines.isEmpty()) {
+            return "(empty: this phone hides app logs)\n";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String l : lines) {
+            sb.append(l).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static boolean isImportant(String line) {
+        // "-v time" lines look like: "12-09 23:00:01.123 E/Tag( 123): message"
+        int slash = line.indexOf('/', 19);
+        if (slash > 19) {
+            char level = line.charAt(slash - 1);
+            if (level == 'E' || level == 'F' || level == 'W') {
+                return true;
+            }
+        }
+        for (String tag : TAGS) {
+            if (line.contains("/" + tag)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String version(Context context) {

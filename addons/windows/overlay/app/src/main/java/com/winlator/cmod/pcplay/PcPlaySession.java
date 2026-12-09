@@ -30,21 +30,30 @@ public final class PcPlaySession {
     static final String PREVIOUS_WINE_LOG = "wine-log-previous.txt";
     private static final long MAX_WINE_LOG_BYTES = 2L << 20; // 2 MiB
     static final String PRELOAD_LIBRARY = "libpcplayfiles.so";
+    static final String CRASH_FILE = "last-crash.txt";
+    /** A game screen that closes this soon after the start most likely failed. */
+    private static final long EARLY_EXIT_MS = 30_000;
 
     private static volatile boolean active;
     private static volatile FileBroker broker;
     private static volatile String nativeLibraryDir;
     private static volatile Callback<String> wineLog;
+    private static volatile long startedAt;
+    private static volatile String gameId;
+    private static volatile boolean crashHandlerSet;
 
     private PcPlaySession() {}
 
-    static void begin(Context context, FileBroker fileBroker) {
+    static void begin(Context context, FileBroker fileBroker, String startedGameId) {
         end();
+        gameId = startedGameId;
         broker = fileBroker;
         nativeLibraryDir = context.getApplicationInfo().nativeLibraryDir;
         active = true;
-        if ((context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        startedAt = android.os.SystemClock.elapsedRealtime();
+        if (debuggable(context)) {
             startWineLog(context);
+            recordCrashes(context.getApplicationContext());
         }
     }
 
@@ -97,8 +106,24 @@ public final class PcPlaySession {
         if (!active) {
             return false;
         }
+        long ranFor = android.os.SystemClock.elapsedRealtime() - startedAt;
         end();
         ProcessHelper.terminateAllWineProcesses();
+        if (ranFor < EARLY_EXIT_MS && gameId != null) {
+            // Next start asks again which program starts the game.
+            RunGameActivity.markEarlyExit(context, gameId);
+        }
+        if (debuggable(context) && ranFor < EARLY_EXIT_MS) {
+            // Test builds: the game closed right after it started. Show the
+            // log screen (in a fresh process) instead of going back silently.
+            try {
+                context.startActivity(new android.content.Intent(context, LogActivity.class)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(LogActivity.EXTRA_EARLY_EXIT_SECONDS, (int) (ranFor / 1000)));
+            } catch (RuntimeException ignored) {
+                // Log screen not available; just close.
+            }
+        }
         if (context instanceof Activity) {
             ((Activity) context).finishAffinity();
         }
@@ -106,6 +131,41 @@ public final class PcPlaySession {
         // process is the simplest way to make the next start reliable.
         android.os.Process.killProcess(android.os.Process.myPid());
         return true;
+    }
+
+    /** Called by the patched game screen after it cleared Wine's output listeners. */
+    public static void restoreWineLog() {
+        Callback<String> log = wineLog;
+        if (active && log != null) {
+            ProcessHelper.addDebugCallback(log);
+        }
+    }
+
+    static boolean debuggable(Context context) {
+        return (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    }
+
+    /** Test builds only: keep an add-on crash on the phone for the log screen. */
+    private static void recordCrashes(Context context) {
+        if (crashHandlerSet) {
+            return;
+        }
+        crashHandlerSet = true;
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        final File file = new File(context.getFilesDir(), CRASH_FILE);
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                error.printStackTrace(new java.io.PrintWriter(sw));
+                String text = "Thread: " + thread.getName() + "\n" + sw;
+                out.write(text.substring(0, Math.min(text.length(), 32_000)).getBytes(StandardCharsets.UTF_8));
+            } catch (Throwable ignored) {
+                // Never let crash recording cause a second crash.
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, error);
+            }
+        });
     }
 
     /** Test builds: Wine and Box64 messages go to a small file for "Copy short log". */

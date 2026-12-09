@@ -21,6 +21,9 @@ import android.widget.Button;
  * stuck and never returns. Part of the PCPlay Windows add-on overlay.
  */
 public final class LogActivity extends AppCompatActivity {
+    /** Set when the game screen closed within seconds of starting. */
+    static final String EXTRA_EARLY_EXIT_SECONDS = "pcplay.early_exit_seconds";
+
     private final Handler main = new Handler(Looper.getMainLooper());
 
     @Override
@@ -36,6 +39,13 @@ public final class LogActivity extends AppCompatActivity {
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setText("Windows add-on log");
         root.addView(heading);
+        int early = getIntent() == null ? -1 : getIntent().getIntExtra(EXTRA_EARLY_EXIT_SECONDS, -1);
+        if (early >= 0) {
+            TextView note = new TextView(this);
+            note.setText("The game closed " + early + " s after it started. Tap \"Copy short log\" and send it to the developer.");
+            note.setPadding(0, pad / 2, 0, pad / 2);
+            root.addView(note);
+        }
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);

@@ -28,19 +28,36 @@ final class GameExe {
 
     /** A path relative to [root] with forward slashes, or null when none fits. */
     static String pick(File root, String chosen) throws IOException {
-        if (chosen != null && !chosen.isEmpty()) {
-            String clean = chosen.replace('\\', '/');
-            if (clean.toLowerCase(Locale.ROOT).endsWith(".exe")) {
-                File file = GameMirror.inside(root, clean);
-                if (file.isFile()) {
-                    return clean;
-                }
-            }
+        String valid = validChoice(root, chosen);
+        if (valid != null) {
+            return valid;
         }
+        List<String> all = candidates(root);
+        return all.isEmpty() ? null : all.get(0);
+    }
+
+    /** [chosen] when it names an .exe inside [root], otherwise null. */
+    static String validChoice(File root, String chosen) {
+        if (chosen == null || chosen.isEmpty()) {
+            return null;
+        }
+        String clean = chosen.replace('\\', '/');
+        if (!clean.toLowerCase(Locale.ROOT).endsWith(".exe")) {
+            return null;
+        }
+        try {
+            File file = GameMirror.inside(root, clean);
+            return file.isFile() ? clean : null;
+        } catch (IOException outside) {
+            return null;
+        }
+    }
+
+    /** Programs that may start the game, most likely first. */
+    static List<String> candidates(File root) {
         List<String[]> found = new ArrayList<>(); // {relative path, depth}
         collect(root, "", 0, found);
-        String best = null;
-        long bestScore = Long.MIN_VALUE;
+        List<String[]> scored = new ArrayList<>();
         for (String[] candidate : found) {
             String name = new File(candidate[0]).getName().toLowerCase(Locale.ROOT);
             if (isTool(name)) {
@@ -49,13 +66,14 @@ final class GameExe {
             long size = new File(root, candidate[0]).length();
             int depth = Integer.parseInt(candidate[1]);
             // Top-level programs first, then the biggest.
-            long score = size - depth * (1L << 40);
-            if (score > bestScore) {
-                bestScore = score;
-                best = candidate[0];
-            }
+            scored.add(new String[]{candidate[0], String.valueOf(size - depth * (1L << 40))});
         }
-        return best;
+        scored.sort((a, b) -> Long.compare(Long.parseLong(b[1]), Long.parseLong(a[1])));
+        List<String> out = new ArrayList<>();
+        for (String[] c : scored) {
+            out.add(c[0]);
+        }
+        return out;
     }
 
     static boolean isTool(String lowerName) {

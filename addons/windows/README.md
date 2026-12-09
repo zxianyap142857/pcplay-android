@@ -41,6 +41,7 @@ repository: GitHub Actions downloads it at the commit pinned in
 | `patches/launcher_env.py` | Wine gets the in-place file library (only for games PCPlay started). |
 | `patches/exit_to_pcplay.py` | Leaving the game closes the add-on and returns to PCPlay. |
 | `patches/esc_button.py` | Shows the ESC button on the game screen. |
+| `patches/wine_log.py` | Test builds: keeps the Wine log for "Copy short log" after the game screen resets Winlator's own log listeners. |
 | `patches/no_terminal.py` | Winlator's Linux terminal (a debugging tool) is not part of the add-on; its menu entry does nothing. |
 | `patches/no_evshim_build.py` | Skips building Winlator's controller shim, whose SDL2 source Winlator does not publish; Wine uses the copy in the system files. |
 | `patches/preload_library.py` | Builds `libpcplayfiles.so` with Winlator's native code. |
