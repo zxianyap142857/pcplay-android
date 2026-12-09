@@ -153,7 +153,14 @@ public final class RunGameActivity extends AppCompatActivity {
                         .putExtra(MainActivity.EXTRA_SAVE_DIR, saves.getPath())
                         .putExtra(MainActivity.EXTRA_VERSION_BADGE, false)
                         // GPU drawing, as in yuris-kernel's own app.
-                        .putExtra(MainActivity.EXTRA_BACKEND, "wgpu");
+                        .putExtra(MainActivity.EXTRA_BACKEND, "wgpu")
+                        // Draw a character from another font when the main one lacks it.
+                        .putExtra(MainActivity.EXTRA_FONT_FALLBACK, true);
+                File font = gameFont(game);
+                if (font != null) {
+                    Log.i(TAG, "Text font: " + font.getName());
+                    run.putExtra(MainActivity.EXTRA_FONT_PATH, font.getPath());
+                }
                 if (diagnosticsAllowed()) {
                     run.putExtra(MainActivity.EXTRA_DEBUG_LOG, true)
                             .putExtra(EXTRA_LOG_FILE,
@@ -213,6 +220,36 @@ public final class RunGameActivity extends AppCompatActivity {
             }
         }
         return false;
+    }
+
+    /** Japanese/Chinese fonts that Android phones ship, best first. */
+    private static final String[] SYSTEM_CJK_FONTS = {
+            "NotoSansCJK-Regular.ttc", "NotoSansCJKjp-Regular.otf", "NotoSansJP-Regular.otf",
+            "NotoSerifCJK-Regular.ttc", "NotoSansSC-Regular.otf", "NotoSansCJKsc-Regular.otf",
+            "MiSansVF.ttf", "MiSans-Regular.ttf", "SamsungSansFallback.ttf",
+            "DroidSansJapanese.ttf", "DroidSansFallbackFull.ttf", "DroidSansFallback.ttf",
+    };
+
+    /**
+     * The font for the game's text. YU-RIS games ask for Windows fonts (MS
+     * Gothic and similar) that phones do not have, so without this the text
+     * stays blank. Fonts the user put in the game's "fonts" folder win, and
+     * the engine loads those itself; otherwise a CJK font of the phone is used.
+     */
+    static File gameFont(File game) {
+        File[] own = new File(game, "fonts").listFiles(File::isFile);
+        if (own != null && own.length > 0) {
+            return null;
+        }
+        for (String dir : new String[]{"/system/fonts", "/product/fonts"}) {
+            for (String name : SYSTEM_CJK_FONTS) {
+                File font = new File(dir, name);
+                if (font.isFile() && font.canRead()) {
+                    return font;
+                }
+            }
+        }
+        return null;
     }
 
     /**

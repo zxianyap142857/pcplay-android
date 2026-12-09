@@ -39,7 +39,11 @@ developer's own key…". PCPlay ships no games and no game data.
    never overwrites them. On the first start, saves that came with the game
    folder (`save/`, for example from a PC) are copied there once.
    **Clearing the add-on's storage in Android settings deletes the saves too.**
-5. yuris-kernel's game screen runs the game in its own process. Touch is the
+5. Text font: YU-RIS games ask for Windows fonts (MS Gothic …) that phones
+   lack, so the add-on hands the engine the phone's Japanese/Chinese font
+   (Noto Sans CJK and similar). To use another font, put the font file in a
+   `fonts` folder inside the game folder; the engine then uses that instead.
+6. yuris-kernel's game screen runs the game in its own process. Touch is the
    left mouse button; a two-finger swipe up or down is the mouse wheel.
 
 ## Test builds
