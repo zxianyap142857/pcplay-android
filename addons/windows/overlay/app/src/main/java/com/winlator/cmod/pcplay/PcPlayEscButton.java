@@ -28,12 +28,36 @@ public final class PcPlayEscButton {
 
     public static void attach(ViewGroup root, XServer xServer) {
         if (root == null || xServer == null) return;
-        final TextView button = new TextView(root.getContext());
-        button.setText("ESC");
+        final TextView button = key(root, "ESC", "Escape key");
+        button.setOnClickListener(v -> sendEscape(xServer));
+        // Under ESC: the phone keyboard, for typing (names, license keys).
+        final TextView keyboard = key(root, "\u2328", "Show keyboard");
+        keyboard.setOnClickListener(v -> {
+            if (root.getContext() instanceof androidx.appcompat.app.AppCompatActivity) {
+                com.winlator.cmod.core.AppUtils.showKeyboard(
+                        (androidx.appcompat.app.AppCompatActivity) root.getContext());
+            }
+        });
+
+        root.addView(button, new ViewGroup.LayoutParams(1, 1));
+        root.addView(keyboard, new ViewGroup.LayoutParams(1, 1));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            place(root, button, 0);
+            place(root, keyboard, 1);
+        });
+        root.post(() -> {
+            place(root, button, 0);
+            place(root, keyboard, 1);
+        });
+    }
+
+    private static TextView key(ViewGroup root, String text, String description) {
+        TextView button = new TextView(root.getContext());
+        button.setText(text);
         button.setTextColor(Color.WHITE);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         button.setGravity(Gravity.CENTER);
-        button.setContentDescription("Escape key");
+        button.setContentDescription(description);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0x80202020);
         bg.setCornerRadius(dp(root, 10));
@@ -41,14 +65,11 @@ public final class PcPlayEscButton {
         button.setBackground(bg);
         button.setClickable(true);
         button.setFocusable(false);
-        button.setOnClickListener(v -> sendEscape(xServer));
-
-        root.addView(button, new ViewGroup.LayoutParams(1, 1));
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> place(root, button));
-        root.post(() -> place(root, button));
+        return button;
     }
 
-    private static void place(ViewGroup root, TextView button) {
+    /** [row] 0 is the top button; each next row sits below the one before. */
+    private static void place(ViewGroup root, TextView button, int row) {
         int w = root.getWidth(), h = root.getHeight();
         if (w <= 0 || h <= 0) return;
         float bar = (w - h * GAME_ASPECT) / 2f;   // black bar width on each side
@@ -72,7 +93,7 @@ public final class PcPlayEscButton {
             button.setLayoutParams(lp);
         }
         button.setX(x);
-        button.setY(y);
+        button.setY(y + row * (size + dp(root, 8)));
         button.bringToFront();
     }
 

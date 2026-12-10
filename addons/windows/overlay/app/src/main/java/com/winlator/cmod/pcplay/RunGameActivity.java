@@ -57,6 +57,7 @@ public final class RunGameActivity extends AppCompatActivity {
     private static final String CONTAINER_NAME = "PCPlay";
     private static final String PREF_EXE = "exe:";
     private static final String PREF_EARLY_EXIT = "early_exit:";
+    private static final String PREF_EMULATION = "emulation:";
     /** Japanese games need a Japanese locale for their text and file names. */
     static final String GAME_LOCALE = "ja_JP.UTF-8";
     /** Windows parts visual novels commonly use: movies (DirectShow) and sound. */
@@ -227,7 +228,7 @@ public final class RunGameActivity extends AppCompatActivity {
                     if (diagnosticsAllowed() && !isTest(exe)) {
                         askForEmulation(prepared, exe);
                     } else {
-                        PcPlaySession.setEmulationMode(0);
+                        PcPlaySession.setEmulationMode(isTest(exe) ? 0 : 1);
                         worker.execute(() -> startPrepared(prepared, exe));
                     }
                 })
@@ -242,15 +243,17 @@ public final class RunGameActivity extends AppCompatActivity {
     /** Test builds: how carefully Box64 translates the game's code, to find emulation problems. */
     private void askForEmulation(GameMirror.Result prepared, String exe) {
         String[] labels = {
-                "Normal",
-                "Safe (slower; for protected or packed programs)",
+                "Normal (faster; some protected games freeze)",
+                "Safe (default; needed for PlayDRM and other protections)",
                 "Exact, no translation (very slow; only to test)",
         };
-        final int[] choice = {0};
+        int saved = Math.max(0, Math.min(2, prefs().getInt(PREF_EMULATION + gameId, 1)));
+        final int[] choice = {saved};
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Emulation (test builds)")
-                .setSingleChoiceItems(labels, 0, (d, which) -> choice[0] = which)
+                .setSingleChoiceItems(labels, saved, (d, which) -> choice[0] = which)
                 .setPositiveButton("Start", (d, w) -> {
+                    prefs().edit().putInt(PREF_EMULATION + gameId, choice[0]).apply();
                     PcPlaySession.setEmulationMode(choice[0]);
                     worker.execute(() -> startPrepared(prepared, exe));
                 })

@@ -45,8 +45,11 @@ public final class PcPlaySession {
     private static volatile String gameId;
     private static volatile boolean crashHandlerSet;
     private static volatile boolean testBuild;
-    /** Test builds: 0 normal, 1 safe, 2 no dynarec (see {@link #addEnv}). */
-    private static volatile int emulationMode;
+    /**
+     * Box64 emulation: 0 normal, 1 safe (default: copy protections such as
+     * PlayDRM freeze in normal mode), 2 no dynarec (test builds only).
+     */
+    private static volatile int emulationMode = 1;
 
     private PcPlaySession() {}
 
@@ -97,6 +100,19 @@ public final class PcPlaySession {
 
     /** Called by the patched Wine launcher just before Wine starts. */
     public static void addEnv(EnvVars envVars) {
+        if (active && emulationMode == 1) {
+            // Careful translation: for self-modifying, packed or protected programs.
+            envVars.put("BOX64_DYNAREC_SAFEFLAGS", "2");
+            envVars.put("BOX64_DYNAREC_STRONGMEM", "3");
+            envVars.put("BOX64_DYNAREC_BIGBLOCK", "0");
+            envVars.put("BOX64_DYNAREC_CALLRET", "0");
+            envVars.put("BOX64_DYNAREC_FORWARD", "0");
+            envVars.put("BOX64_DYNAREC_DIRTY", "0");
+            envVars.put("BOX64_DYNAREC_NATIVEFLAGS", "0");
+            envVars.put("BOX64_DYNAREC_X87DOUBLE", "1");
+            envVars.put("BOX64_DYNAREC_FASTNAN", "0");
+            envVars.put("BOX64_DYNAREC_FASTROUND", "0");
+        }
         if (active && testBuild) {
             // Test builds: keep Wine's own error messages (Winlator turns them all
             // off), and let the file library say what it does, for the log screen.
@@ -104,19 +120,7 @@ public final class PcPlaySession {
             // text of any message box; seh: crashes inside the game.
             envVars.put("WINEDEBUG", "err+all,warn+module,warn+seh,+loaddll,+msgbox,fixme-all");
             envVars.put("PCPLAY_FILES_LOG", "1");
-            if (emulationMode == 1) {
-                // Careful translation: for self-modifying, packed or protected programs.
-                envVars.put("BOX64_DYNAREC_SAFEFLAGS", "2");
-                envVars.put("BOX64_DYNAREC_STRONGMEM", "3");
-                envVars.put("BOX64_DYNAREC_BIGBLOCK", "0");
-                envVars.put("BOX64_DYNAREC_CALLRET", "0");
-                envVars.put("BOX64_DYNAREC_FORWARD", "0");
-                envVars.put("BOX64_DYNAREC_DIRTY", "0");
-                envVars.put("BOX64_DYNAREC_NATIVEFLAGS", "0");
-                envVars.put("BOX64_DYNAREC_X87DOUBLE", "1");
-                envVars.put("BOX64_DYNAREC_FASTNAN", "0");
-                envVars.put("BOX64_DYNAREC_FASTROUND", "0");
-            } else if (emulationMode == 2) {
+            if (emulationMode == 2) {
                 envVars.put("BOX64_DYNAREC", "0");
             }
             FileBroker fb = broker;
