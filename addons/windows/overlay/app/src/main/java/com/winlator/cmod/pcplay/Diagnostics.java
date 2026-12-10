@@ -32,6 +32,8 @@ final class Diagnostics {
     static void writeStartInfo(Context context, File root, String exe, int linked) {
         StringBuilder out = new StringBuilder();
         out.append("exe: ").append(exe).append('\n');
+        out.append("emulation: ").append(new String[]{"normal", "safe", "exact (no dynarec)"}[
+                Math.max(0, Math.min(2, PcPlaySession.emulationMode()))]).append('\n');
         out.append("files read in place: ").append(linked).append('\n');
         int[] left = {MAX_LISTED};
         list(root, "", 0, left, out);

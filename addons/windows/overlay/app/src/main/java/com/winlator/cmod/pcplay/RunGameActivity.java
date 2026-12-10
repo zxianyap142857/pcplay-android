@@ -224,6 +224,34 @@ public final class RunGameActivity extends AppCompatActivity {
                     if (!isTest(exe)) {
                         prefs().edit().putString(PREF_EXE + gameId, exe).remove(PREF_EARLY_EXIT + gameId).apply();
                     }
+                    if (diagnosticsAllowed() && !isTest(exe)) {
+                        askForEmulation(prepared, exe);
+                    } else {
+                        PcPlaySession.setEmulationMode(0);
+                        worker.execute(() -> startPrepared(prepared, exe));
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                    release();
+                    finish();
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    /** Test builds: how carefully Box64 translates the game's code, to find emulation problems. */
+    private void askForEmulation(GameMirror.Result prepared, String exe) {
+        String[] labels = {
+                "Normal",
+                "Safe (slower; for protected or packed programs)",
+                "Exact, no translation (very slow; only to test)",
+        };
+        final int[] choice = {0};
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Emulation (test builds)")
+                .setSingleChoiceItems(labels, 0, (d, which) -> choice[0] = which)
+                .setPositiveButton("Start", (d, w) -> {
+                    PcPlaySession.setEmulationMode(choice[0]);
                     worker.execute(() -> startPrepared(prepared, exe));
                 })
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {
