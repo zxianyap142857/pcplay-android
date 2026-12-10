@@ -242,19 +242,27 @@ public final class RunGameActivity extends AppCompatActivity {
 
     /** Test builds: how carefully Box64 translates the game's code, to find emulation problems. */
     private void askForEmulation(GameMirror.Result prepared, String exe) {
+        // Shown order -> mode id (see PcPlaySession.addEnv).
+        final int[] modes = {3, 4, 1, 0, 2};
         String[] labels = {
-                "Normal (faster; some protected games freeze)",
-                "Safe (default; needed for PlayDRM and other protections)",
+                "Light safe (try first: fastest that may pass the protection)",
+                "Medium safe",
+                "Full safe (slow; known to pass PlayDRM)",
+                "Normal (fastest; protected games freeze)",
                 "Exact, no translation (very slow; only to test)",
         };
-        int saved = Math.max(0, Math.min(2, prefs().getInt(PREF_EMULATION + gameId, 1)));
+        int savedMode = prefs().getInt(PREF_EMULATION + gameId, 1);
+        int saved = 2;
+        for (int i = 0; i < modes.length; i++) {
+            if (modes[i] == savedMode) saved = i;
+        }
         final int[] choice = {saved};
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Emulation (test builds)")
                 .setSingleChoiceItems(labels, saved, (d, which) -> choice[0] = which)
                 .setPositiveButton("Start", (d, w) -> {
-                    prefs().edit().putInt(PREF_EMULATION + gameId, choice[0]).apply();
-                    PcPlaySession.setEmulationMode(choice[0]);
+                    prefs().edit().putInt(PREF_EMULATION + gameId, modes[choice[0]]).apply();
+                    PcPlaySession.setEmulationMode(modes[choice[0]]);
                     worker.execute(() -> startPrepared(prepared, exe));
                 })
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {

@@ -100,25 +100,31 @@ public final class PcPlaySession {
 
     /** Called by the patched Wine launcher just before Wine starts. */
     public static void addEnv(EnvVars envVars) {
-        if (active && emulationMode == 1) {
-            // Careful translation: for self-modifying, packed or protected programs.
-            envVars.put("BOX64_DYNAREC_SAFEFLAGS", "2");
-            envVars.put("BOX64_DYNAREC_STRONGMEM", "3");
-            envVars.put("BOX64_DYNAREC_BIGBLOCK", "0");
-            envVars.put("BOX64_DYNAREC_CALLRET", "0");
-            envVars.put("BOX64_DYNAREC_FORWARD", "0");
+        if (active && (emulationMode == 1 || emulationMode == 3 || emulationMode == 4)) {
+            // Careful translation for self-modifying, packed or protected programs.
+            // 3 (light) and 4 (medium) keep only part of it, to find what the
+            // protection needs: full safe mode is slow.
             envVars.put("BOX64_DYNAREC_DIRTY", "0");
             envVars.put("BOX64_DYNAREC_NATIVEFLAGS", "0");
-            envVars.put("BOX64_DYNAREC_X87DOUBLE", "1");
-            envVars.put("BOX64_DYNAREC_FASTNAN", "0");
-            envVars.put("BOX64_DYNAREC_FASTROUND", "0");
+            if (emulationMode == 4 || emulationMode == 1) {
+                envVars.put("BOX64_DYNAREC_STRONGMEM", emulationMode == 1 ? "3" : "2");
+            }
+            if (emulationMode == 1) {
+                envVars.put("BOX64_DYNAREC_SAFEFLAGS", "2");
+                envVars.put("BOX64_DYNAREC_BIGBLOCK", "0");
+                envVars.put("BOX64_DYNAREC_CALLRET", "0");
+                envVars.put("BOX64_DYNAREC_FORWARD", "0");
+                envVars.put("BOX64_DYNAREC_X87DOUBLE", "1");
+                envVars.put("BOX64_DYNAREC_FASTNAN", "0");
+                envVars.put("BOX64_DYNAREC_FASTROUND", "0");
+            }
         }
         if (active && testBuild) {
             // Test builds: keep Wine's own error messages (Winlator turns them all
             // off), and let the file library say what it does, for the log screen.
             // loaddll: which DLLs the game loads (graphics, movies); msgbox: the
             // text of any message box; seh: crashes inside the game.
-            envVars.put("WINEDEBUG", "err+all,warn+module,warn+seh,+loaddll,+msgbox,fixme-all");
+            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all");
             envVars.put("PCPLAY_FILES_LOG", "1");
             if (emulationMode == 2) {
                 envVars.put("BOX64_DYNAREC", "0");
