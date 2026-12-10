@@ -29,7 +29,7 @@ repository: GitHub Actions downloads it at the commit pinned in
 
 | File | What it does |
 |---|---|
-| `overlay/app/src/main/AndroidManifest.xml` | Declares the add-on (`RUN_GAME`, family `windows`, contract 1). No internet, no storage permissions, no home-screen icon. Winlator's own screens are not exported. |
+| `overlay/app/src/main/AndroidManifest.xml` | Declares the add-on (`RUN_GAME`, family `windows`, contract 1). Internet permission only because Wine and Winlator talk over localhost sockets (WinHandler, UDP 127.0.0.1:7946/7947), which Android blocks without it; the add-on contacts no server. No storage permissions, no home-screen icon. Winlator's own screens are not exported. |
 | `pcplay/PcPlayCaller.java` | Checks that the request comes from PCPlay before touching any file (same check as the other add-ons). |
 | `pcplay/RunGameActivity.java` | Installs the system files once, prepares the game, sets up one hidden Wine setup "PCPlay" (Japanese locale, DirectShow and DirectSound on), maps the game folder as drive `D:`, and opens Winlator's game screen on the game's `.exe`. |
 | `pcplay/GameMirror.java` | Prepares the game folder in the add-on's storage: programs, plugins, scripts and settings are copied; big archives, movies and music become space-free placeholders. |

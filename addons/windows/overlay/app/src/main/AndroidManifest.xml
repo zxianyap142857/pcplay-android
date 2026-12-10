@@ -18,6 +18,9 @@
 
     <!-- Wine's network setup reads the active network's DNS server and the
          phone's Wi-Fi address (read only; Winlator stops without them). -->
+    <!-- Wine and Winlator talk over localhost sockets (WinHandler uses UDP
+         127.0.0.1:7946/7947); Android blocks every IP socket without INTERNET. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />

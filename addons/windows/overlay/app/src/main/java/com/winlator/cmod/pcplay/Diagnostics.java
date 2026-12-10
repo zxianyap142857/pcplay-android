@@ -216,13 +216,18 @@ final class Diagnostics {
         ArrayDeque<String> last = new ArrayDeque<>();
         StringBuilder errors = new StringBuilder();
         int errorCount = 0;
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
         try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
             while ((line = in.readLine()) != null) {
                 String lower = line.toLowerCase(Locale.ROOT);
-                if ((lower.contains("err:") || lower.contains("not found") || lower.contains("exception")
-                        || lower.startsWith("pcplay-files"))
-                        && errorCount < SHORT_LINES) {
+                boolean wanted = lower.contains("err:") || lower.contains("not found") || lower.contains("exception")
+                        || lower.startsWith("pcplay-files");
+                // The same message over and over is shown once.
+                if (wanted && !seen.add(line)) {
+                    continue;
+                }
+                if (wanted && errorCount < SHORT_LINES) {
                     errors.append(line.length() > 300 ? line.substring(0, 300) : line).append('\n');
                     errorCount++;
                 }
