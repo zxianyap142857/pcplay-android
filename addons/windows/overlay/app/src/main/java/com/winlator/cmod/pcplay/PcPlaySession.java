@@ -135,21 +135,25 @@ public final class PcPlaySession {
                 envVars.put("PCPLAY_GAME_DIR", fb.gameDir());
             }
         }
+        if (!active) {
+            return;
+        }
+        String x64 = x64Library;
+        if (x64 != null) {
+            // The emulated Wine (x86_64): reads big game files in place (Box64
+            // calls some C library functions past LD_PRELOAD), and tells Wine
+            // the game's locale, which Android's C library cannot set.
+            appendPath(envVars, "BOX64_LD_PRELOAD", x64);
+        }
         FileBroker b = broker;
         String libDir = nativeLibraryDir;
-        if (!active || b == null || libDir == null || b.linkedCount() == 0) {
+        if (b == null || libDir == null || b.linkedCount() == 0) {
             return;
         }
         File library = new File(libDir, PRELOAD_LIBRARY);
         if (library.isFile()) {
             // Box64 itself (arm64).
             appendPath(envVars, "LD_PRELOAD", library.getPath());
-        }
-        String x64 = x64Library;
-        if (x64 != null) {
-            // The emulated Wine (x86_64): Box64 calls some C library functions
-            // past LD_PRELOAD, so Wine's file opens are caught here too.
-            appendPath(envVars, "BOX64_LD_PRELOAD", x64);
         }
         envVars.put("PCPLAY_FILES_MAP", b.mapPath());
         envVars.put("PCPLAY_FILES_SOCKET", b.socketName());

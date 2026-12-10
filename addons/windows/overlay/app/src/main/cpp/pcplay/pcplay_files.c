@@ -440,3 +440,37 @@ __attribute__((visibility("default"))) int __openat64_2(int dirfd, const char *p
     }
     return swap_in(f(dirfd, path, flags, 0), flags, path);
 }
+
+#if defined(__x86_64__)
+/*
+ * Locale for the emulated Wine. Android's C library knows only the "C"
+ * locale, so setlocale(LC_ALL, "") with LC_ALL=ja_JP.UTF-8 ends up as "C"
+ * or "C.UTF-8", and Wine then runs games with a Western code page: Japanese
+ * text comes out as "‚Ì" garbage. When the system answer is "C" and LC_ALL
+ * names a real locale, Wine is told that name. Wine only reads the name to
+ * pick its own Windows locale tables; nothing else changes.
+ */
+typedef char *(*setlocale_fn)(int, const char *);
+static setlocale_fn real_setlocale;
+static char wanted_locale[64];
+
+static int is_c_locale(const char *name) {
+    return name == NULL || name[0] == 0 || strcmp(name, "C") == 0 || strncmp(name, "C.", 2) == 0
+           || strcmp(name, "POSIX") == 0;
+}
+
+__attribute__((visibility("default"))) char *setlocale(int category, const char *locale) {
+    if (real_setlocale == NULL) real_setlocale = (setlocale_fn) dlsym(RTLD_NEXT, "setlocale");
+    char *result = real_setlocale != NULL ? real_setlocale(category, locale) : NULL;
+    if (locale != NULL && locale[0] != 0) return result; /* an explicit locale, such as "C": as asked */
+    const char *env = getenv("LC_ALL");
+    if (env == NULL || is_c_locale(env) || strlen(env) >= sizeof(wanted_locale) || !is_c_locale(result)) {
+        return result;
+    }
+    if (wanted_locale[0] == 0) {
+        strcpy(wanted_locale, env);
+        say("locale: system gave %s, Wine gets %s", result != NULL ? result : "(none)", wanted_locale);
+    }
+    return wanted_locale;
+}
+#endif
