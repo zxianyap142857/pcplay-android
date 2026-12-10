@@ -218,11 +218,26 @@ final class Diagnostics {
         ArrayDeque<String> last = new ArrayDeque<>();
         StringBuilder errors = new StringBuilder();
         int errorCount = 0;
+        // Locale and text: the locale Wine picked, and how the game's own
+        // (non-English) text was turned into letters, with which code page.
+        StringBuilder text = new StringBuilder();
+        int textCount = 0;
         java.util.HashSet<String> seen = new java.util.HashSet<>();
         try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
             while ((line = in.readLine()) != null) {
                 String lower = line.toLowerCase(Locale.ROOT);
+                if (lower.contains(":nls:")) {
+                    boolean localeLine = lower.contains("init_locale");
+                    // Text with bytes above 127 (shown as \x..) is the game's own
+                    // text; plain English text says nothing about the code page.
+                    boolean gameText = lower.contains("multibytetowidechar") && line.contains("\\x");
+                    if ((localeLine || gameText) && textCount < 16 && seen.add(line)) {
+                        text.append(line.length() > 300 ? line.substring(0, 300) : line).append('\n');
+                        textCount++;
+                    }
+                    continue;
+                }
                 boolean wanted = lower.contains("err:") || lower.contains("not found") || lower.contains("exception")
                         || lower.startsWith("pcplay-files") || lower.contains(":msgbox:")
                         || lower.contains(":seh:");
@@ -242,7 +257,11 @@ final class Diagnostics {
         } catch (IOException e) {
             return "(could not read)\n";
         }
-        StringBuilder out = new StringBuilder(errors);
+        StringBuilder out = new StringBuilder();
+        if (text.length() > 0) {
+            out.append("... locale and text:\n").append(text);
+        }
+        out.append(errors);
         out.append("... last lines:\n");
         for (String l : last) {
             out.append(l).append('\n');

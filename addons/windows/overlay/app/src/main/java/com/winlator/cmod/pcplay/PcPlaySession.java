@@ -125,7 +125,9 @@ public final class PcPlaySession {
             // off), and let the file library say what it does, for the log screen.
             // loaddll: which DLLs the game loads (graphics, movies); msgbox: the
             // text of any message box; seh: crashes inside the game.
-            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all");
+            // trace+nls: which locale Wine picked, and which code page turns the
+            // game's text into letters (for garbled Japanese text).
+            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all,trace+nls");
             envVars.put("PCPLAY_FILES_LOG", "1");
             if (emulationMode == 2) {
                 envVars.put("BOX64_DYNAREC", "0");
