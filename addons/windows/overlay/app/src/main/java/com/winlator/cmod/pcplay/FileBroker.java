@@ -54,6 +54,8 @@ final class FileBroker {
     private final AtomicInteger refused = new AtomicInteger();
     private volatile LocalServerSocket server;
 
+    private volatile String gameDir;
+
     private FileBroker(Context context, Uri treeUri, List<GameMirror.Linked> linked, String socketName, File mapFile) {
         this.context = context.getApplicationContext();
         this.treeUri = treeUri;
@@ -102,12 +104,18 @@ final class FileBroker {
             name.append(String.format("%02x", b));
         }
         FileBroker broker = new FileBroker(context, treeUri, usable, name.toString(), map);
+        broker.gameDir = folder.getPath();
         broker.listen();
         return broker;
     }
 
     String socketName() {
         return socketName;
+    }
+
+    /** The prepared game folder (Wine's drive D:). */
+    String gameDir() {
+        return gameDir;
     }
 
     String mapPath() {

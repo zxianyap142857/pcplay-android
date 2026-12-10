@@ -17,6 +17,7 @@
  *   PCPLAY_FILES_SOCKET  abstract socket name of the add-on's file broker
  *   PCPLAY_FILES_LOG     test builds only: "1" writes what the library does
  *                        to stderr, which ends up in the add-on's Wine log
+ *   PCPLAY_GAME_DIR      test builds only: opens under this folder are logged
  *
  * Part of the PCPlay Windows add-on overlay.
  */
@@ -52,6 +53,10 @@ static char socket_name[MAX_SOCKET_NAME + 1];
 static pthread_once_t load_once = PTHREAD_ONCE_INIT;
 static int log_on;
 static int unlisted_logged;
+static char game_dir[512];
+static size_t game_dir_len;
+static int game_opens_logged;
+#define MAX_GAME_OPEN_LOGS 60
 #define MAX_UNLISTED_LOGS 20
 #define MAX_PATH_LOG 200
 
@@ -107,6 +112,11 @@ static void load(void) {
 
     const char *logging = getenv("PCPLAY_FILES_LOG");
     log_on = logging != NULL && strcmp(logging, "1") == 0;
+    const char *dir = getenv("PCPLAY_GAME_DIR");
+    if (log_on && dir != NULL && strlen(dir) > 1 && strlen(dir) < sizeof(game_dir)) {
+        strcpy(game_dir, dir);
+        game_dir_len = strlen(dir);
+    }
 
     const char *name = getenv("PCPLAY_FILES_SOCKET");
     const char *map = getenv("PCPLAY_FILES_MAP");
@@ -218,6 +228,20 @@ static int fetch(uint32_t index) {
  * An open that creates or empties the file is left alone.
  */
 static int swap_in(int fd, int flags, const char *path) {
+    if (log_on && path != NULL && game_opens_logged < MAX_GAME_OPEN_LOGS) {
+        /* Wine opens drive D: files through its dosdevices link. */
+        const char *rest = NULL;
+        const char *link = strstr(path, "/dosdevices/d:/");
+        if (link != NULL) rest = link + strlen("/dosdevices/d:");
+        else if (game_dir_len > 0 && strncmp(path, game_dir, game_dir_len) == 0 && path[game_dir_len] == '/') rest = path + game_dir_len;
+        if (rest != NULL) {
+            int saved_errno = errno;
+            game_opens_logged++;
+            if (fd < 0) say("game opens %s: failed (errno %d)", rest, saved_errno);
+            else say("game opens %s (flags 0x%x)", rest, (unsigned) flags);
+            errno = saved_errno;
+        }
+    }
     if (fd < 0 || (flags & O_DIRECTORY)) return fd;
     struct stat st;
     int saved = errno;

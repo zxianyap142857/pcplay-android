@@ -86,8 +86,14 @@ public final class PcPlaySession {
         if (active && testBuild) {
             // Test builds: keep Wine's own error messages (Winlator turns them all
             // off), and let the file library say what it does, for the log screen.
-            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all");
+            // loaddll: which DLLs the game loads (graphics, movies); msgbox: the
+            // text of any message box; seh: crashes inside the game.
+            envVars.put("WINEDEBUG", "err+all,warn+module,warn+seh,+loaddll,+msgbox,fixme-all");
             envVars.put("PCPLAY_FILES_LOG", "1");
+            FileBroker fb = broker;
+            if (fb != null && fb.gameDir() != null) {
+                envVars.put("PCPLAY_GAME_DIR", fb.gameDir());
+            }
         }
         FileBroker b = broker;
         String libDir = nativeLibraryDir;

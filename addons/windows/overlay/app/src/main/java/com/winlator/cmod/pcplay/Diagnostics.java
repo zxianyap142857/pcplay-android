@@ -222,7 +222,8 @@ final class Diagnostics {
             while ((line = in.readLine()) != null) {
                 String lower = line.toLowerCase(Locale.ROOT);
                 boolean wanted = lower.contains("err:") || lower.contains("not found") || lower.contains("exception")
-                        || lower.startsWith("pcplay-files");
+                        || lower.startsWith("pcplay-files") || lower.contains(":msgbox:")
+                        || lower.contains(":seh:");
                 // The same message over and over is shown once.
                 if (wanted && !seen.add(line)) {
                     continue;
