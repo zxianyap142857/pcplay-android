@@ -58,6 +58,9 @@ public final class RunGameActivity extends AppCompatActivity {
     private static final String PREF_EXE = "exe:";
     private static final String PREF_EARLY_EXIT = "early_exit:";
     private static final String PREF_EMULATION = "emulation:";
+    private static final String PREF_GRAPHICS = "graphics:";
+    /** Direct3D translation for this start; null keeps the setup's default (DXVK). */
+    private volatile String dxWrapper;
     /** Japanese games need a Japanese locale for their text and file names. */
     static final String GAME_LOCALE = "ja_JP.UTF-8";
     /**
@@ -174,6 +177,8 @@ public final class RunGameActivity extends AppCompatActivity {
                 }
                 exe = saved != null ? saved : candidates.get(0);
             }
+            // The emulation that worked for this game before (normal unless set).
+            PcPlaySession.setEmulationMode(prefs().getInt(PREF_EMULATION + gameId, 0));
             startPrepared(prepared, exe);
         } catch (GameMirror.MirrorException userFacing) {
             fail(userFacing.getMessage());
@@ -231,7 +236,7 @@ public final class RunGameActivity extends AppCompatActivity {
                     if (diagnosticsAllowed() && !isTest(exe)) {
                         askForEmulation(prepared, exe);
                     } else {
-                        PcPlaySession.setEmulationMode(isTest(exe) ? 0 : 1);
+                        PcPlaySession.setEmulationMode(isTest(exe) ? 0 : prefs().getInt(PREF_EMULATION + gameId, 0));
                         worker.execute(() -> startPrepared(prepared, exe));
                     }
                 })
@@ -248,14 +253,14 @@ public final class RunGameActivity extends AppCompatActivity {
         // Shown order -> mode id (see PcPlaySession.addEnv).
         final int[] modes = {3, 4, 1, 0, 2};
         String[] labels = {
-                "Light safe (try first: fastest that may pass the protection)",
+                "Light safe (for protected games: try first)",
                 "Medium safe",
-                "Full safe (slow; known to pass PlayDRM)",
-                "Normal (fastest; protected games freeze)",
+                "Full safe (very slow; known to pass PlayDRM)",
+                "Normal (default; fastest, but PlayDRM games freeze)",
                 "Exact, no translation (very slow; only to test)",
         };
-        int savedMode = prefs().getInt(PREF_EMULATION + gameId, 1);
-        int saved = 2;
+        int savedMode = prefs().getInt(PREF_EMULATION + gameId, 0);
+        int saved = 3;
         for (int i = 0; i < modes.length; i++) {
             if (modes[i] == savedMode) saved = i;
         }
@@ -266,6 +271,27 @@ public final class RunGameActivity extends AppCompatActivity {
                 .setPositiveButton("Start", (d, w) -> {
                     prefs().edit().putInt(PREF_EMULATION + gameId, modes[choice[0]]).apply();
                     PcPlaySession.setEmulationMode(modes[choice[0]]);
+                    askForGraphics(prepared, exe);
+                })
+                .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                    release();
+                    finish();
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    /** Test builds: DXVK (Vulkan) or WineD3D (OpenGL) for Direct3D 8/9 games. */
+    private void askForGraphics(GameMirror.Result prepared, String exe) {
+        String[] labels = {"DXVK (default)", "WineD3D (try if the game is slow or black)"};
+        int saved = "wined3d".equals(prefs().getString(PREF_GRAPHICS + gameId, "dxvk")) ? 1 : 0;
+        final int[] choice = {saved};
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Graphics (test builds)")
+                .setSingleChoiceItems(labels, saved, (d, which) -> choice[0] = which)
+                .setPositiveButton("Start", (d, w) -> {
+                    dxWrapper = choice[0] == 1 ? "wined3d" : "dxvk";
+                    prefs().edit().putString(PREF_GRAPHICS + gameId, dxWrapper).apply();
                     worker.execute(() -> startPrepared(prepared, exe));
                 })
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {
@@ -409,7 +435,8 @@ public final class RunGameActivity extends AppCompatActivity {
                 + "[Extra Data]\n"
                 + "container_id=" + container.id + "\n"
                 + "lc_all=" + GAME_LOCALE + "\n"
-                + "wincomponents=" + WIN_COMPONENTS + "\n";
+                + "wincomponents=" + WIN_COMPONENTS + "\n"
+                + (dxWrapper != null ? "dxwrapper=" + dxWrapper + "\n" : "");
     }
 
     private android.content.SharedPreferences prefs() {

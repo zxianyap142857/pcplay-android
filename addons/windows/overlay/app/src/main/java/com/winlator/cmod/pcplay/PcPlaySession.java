@@ -46,10 +46,11 @@ public final class PcPlaySession {
     private static volatile boolean crashHandlerSet;
     private static volatile boolean testBuild;
     /**
-     * Box64 emulation: 0 normal, 1 safe (default: copy protections such as
-     * PlayDRM freeze in normal mode), 2 no dynarec (test builds only).
+     * Box64 emulation: 0 normal (default), 1 full safe (copy protections such
+     * as PlayDRM freeze in normal mode), 2 no dynarec, 3 light safe,
+     * 4 medium safe. Chosen per game and remembered.
      */
-    private static volatile int emulationMode = 1;
+    private static volatile int emulationMode;
 
     private PcPlaySession() {}
 
