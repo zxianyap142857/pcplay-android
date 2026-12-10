@@ -29,6 +29,18 @@ public final class PcPlaySession {
     static final String WINE_LOG = "wine-log.txt";
     static final String PREVIOUS_WINE_LOG = "wine-log-previous.txt";
     private static final long MAX_WINE_LOG_BYTES = 2L << 20; // 2 MiB
+
+    /**
+     * Wine's trace lines come by the thousand (one per letter drawn); only the
+     * ones that say which font was asked for and which font was used are kept.
+     */
+    static boolean keepTrace(String line) {
+        if (!line.contains("trace:")) {
+            return true;
+        }
+        return line.contains("init_locale") || line.contains("Chosen:") || line.contains("substituting")
+                || (line.contains(":font:") && line.contains(" => "));
+    }
     static final String PRELOAD_LIBRARY = "libpcplayfiles.so";
     /** The same library built for x86_64, for the emulated Wine (asset, copied out at start). */
     static final String PRELOAD_LIBRARY_X64_ASSET = "pcplay/libpcplayfiles-x64.so";
@@ -125,9 +137,10 @@ public final class PcPlaySession {
             // off), and let the file library say what it does, for the log screen.
             // loaddll: which DLLs the game loads (graphics, movies); msgbox: the
             // text of any message box; seh: crashes inside the game.
-            // trace+nls: which locale Wine picked, and which code page turns the
-            // game's text into letters (for garbled Japanese text).
-            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all,trace+nls");
+            // trace+font: which fonts the game asks for and which font Wine
+            // gives it (for garbled Japanese text). Only those few trace lines
+            // are kept in the log; see keepTrace.
+            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all,trace+font");
             envVars.put("PCPLAY_FILES_LOG", "1");
             if (emulationMode == 2) {
                 envVars.put("BOX64_DYNAREC", "0");
@@ -287,7 +300,7 @@ public final class PcPlaySession {
         final long[] written = {0};
         Callback<String> callback = line -> {
             synchronized (written) {
-                if (written[0] >= MAX_WINE_LOG_BYTES || line == null) {
+                if (written[0] >= MAX_WINE_LOG_BYTES || line == null || !keepTrace(line)) {
                     return;
                 }
                 byte[] bytes = (line + "\n").getBytes(StandardCharsets.UTF_8);

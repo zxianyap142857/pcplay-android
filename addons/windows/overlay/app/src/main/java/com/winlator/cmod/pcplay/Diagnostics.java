@@ -35,6 +35,7 @@ final class Diagnostics {
         out.append("emulation: ").append(new String[]{"normal", "full safe", "exact (no dynarec)", "light safe", "medium safe"}[
                 Math.max(0, Math.min(4, PcPlaySession.emulationMode()))]).append('\n');
         out.append("files read in place: ").append(linked).append('\n');
+        out.append(fonts(context)).append('\n');
         int[] left = {MAX_LISTED};
         list(root, "", 0, left, out);
         if (left[0] <= 0) {
@@ -46,6 +47,27 @@ final class Diagnostics {
         } catch (IOException | SecurityException ignored) {
             // Test-only aid; the game still starts.
         }
+    }
+
+    /** How many fonts Windows has, and the names of the Japanese/Chinese ones. */
+    private static String fonts(Context context) {
+        File dir = new File(context.getFilesDir(), "imagefs/home/xuser/.wine/drive_c/windows/Fonts");
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return "fonts: (no Fonts folder)";
+        }
+        StringBuilder asian = new StringBuilder();
+        for (File f : files) {
+            String n = f.getName();
+            String l = n.toLowerCase(Locale.ROOT);
+            boolean wanted = l.contains("goth") || l.contains("mincho") || l.contains("yasashisa")
+                    || l.contains("han") || l.contains("noto") || l.contains("ipa") || l.contains("msyh")
+                    || n.chars().anyMatch(c -> c > 0x2e80);
+            if (wanted && asian.length() < 400) {
+                asian.append(asian.length() == 0 ? "" : ", ").append(n);
+            }
+        }
+        return "fonts: " + files.length + " in C:\\windows\\Fonts; Asian: " + (asian.length() == 0 ? "none" : asian);
     }
 
     private static void list(File dir, String prefix, int depth, int[] left, StringBuilder out) {
@@ -83,7 +105,7 @@ final class Diagnostics {
                     .append(broker.servedCount()).append(" opened, ")
                     .append(broker.refusedCount()).append(" refused\n");
         }
-        out.append("\n--- start\n").append(head(new File(context.getFilesDir(), START_INFO), 12));
+        out.append("\n--- start\n").append(head(new File(context.getFilesDir(), START_INFO), 13));
         File log = new File(context.getFilesDir(), PcPlaySession.WINE_LOG);
         if (!log.isFile()) {
             log = new File(context.getFilesDir(), PcPlaySession.PREVIOUS_WINE_LOG);
@@ -227,12 +249,10 @@ final class Diagnostics {
             String line;
             while ((line = in.readLine()) != null) {
                 String lower = line.toLowerCase(Locale.ROOT);
-                if (lower.contains(":nls:")) {
-                    boolean localeLine = lower.contains("init_locale");
-                    // Text with bytes above 127 (shown as \x..) is the game's own
-                    // text; plain English text says nothing about the code page.
-                    boolean gameText = lower.contains("multibytetowidechar") && line.contains("\\x");
-                    if ((localeLine || gameText) && textCount < 16 && seen.add(line)) {
+                if (lower.contains("trace:")) {
+                    // Kept trace lines (see PcPlaySession.keepTrace): the locale,
+                    // the fonts the game asked for ("=> ") and the font Wine chose.
+                    if (textCount < 60 && seen.add(line)) {
                         text.append(line.length() > 300 ? line.substring(0, 300) : line).append('\n');
                         textCount++;
                     }
@@ -259,7 +279,7 @@ final class Diagnostics {
         }
         StringBuilder out = new StringBuilder();
         if (text.length() > 0) {
-            out.append("... locale and text:\n").append(text);
+            out.append("... locale and fonts:\n").append(text);
         }
         out.append(errors);
         out.append("... last lines:\n");
