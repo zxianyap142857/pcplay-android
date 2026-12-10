@@ -252,7 +252,10 @@ final class Diagnostics {
                 if (lower.contains("trace:")) {
                     // Kept trace lines (see PcPlaySession.keepTrace): the locale,
                     // the fonts the game asked for ("=> ") and the font Wine chose.
-                    if (textCount < 60 && seen.add(line)) {
+                    // Every Wine program asks for the same system fonts: the
+                    // same request from another program is shown once.
+                    String same = line.replaceFirst("^[0-9a-f]{4}:", "").replaceFirst("=> 0x[0-9a-f]+", "");
+                    if (textCount < 60 && seen.add(same)) {
                         text.append(line.length() > 300 ? line.substring(0, 300) : line).append('\n');
                         textCount++;
                     }

@@ -35,11 +35,15 @@ public final class PcPlaySession {
      * ones that say which font was asked for and which font was used are kept.
      */
     static boolean keepTrace(String line) {
+        if (line.startsWith("    ") && line.contains(" = ")) {
+            return false; // the rest of a font trace (text metrics, one line each)
+        }
         if (!line.contains("trace:")) {
             return true;
         }
         return line.contains("init_locale") || line.contains("Chosen:") || line.contains("substituting")
-                || (line.contains(":font:") && line.contains(" => "));
+                || line.contains("associated_charset")
+                || line.contains("NtGdiHfontCreate");
     }
     static final String PRELOAD_LIBRARY = "libpcplayfiles.so";
     /** The same library built for x86_64, for the emulated Wine (asset, copied out at start). */

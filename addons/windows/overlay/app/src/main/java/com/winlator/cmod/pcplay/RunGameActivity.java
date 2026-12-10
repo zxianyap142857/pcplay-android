@@ -371,6 +371,7 @@ public final class RunGameActivity extends AppCompatActivity {
             container.setDrives("D:" + gameFolder.getPath());
             container.setLC_ALL(GAME_LOCALE);
             container.saveData();
+            JapaneseText.apply(container);
             manager.activateContainer(container);
 
             File desktop = container.getDesktopDir();
