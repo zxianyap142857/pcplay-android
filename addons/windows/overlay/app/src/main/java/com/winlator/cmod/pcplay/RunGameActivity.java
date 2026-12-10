@@ -156,8 +156,9 @@ public final class RunGameActivity extends AppCompatActivity {
             if (exe == null) {
                 java.util.List<String> candidates = GameExe.candidates(prepared.folder);
                 String saved = GameExe.validChoice(prepared.folder, prefs().getString(PREF_EXE + gameId, null));
-                boolean ask = candidates.size() > 1
-                        && (saved == null || prefs().getBoolean(PREF_EARLY_EXIT + gameId, false));
+                // Test builds always ask, and also offer Wine's own test programs.
+                boolean ask = diagnosticsAllowed() || (candidates.size() > 1
+                        && (saved == null || prefs().getBoolean(PREF_EARLY_EXIT + gameId, false)));
                 if (candidates.isEmpty()) {
                     fail("No Windows program (.exe) that starts the game was found in this folder.");
                     release();
@@ -191,10 +192,21 @@ public final class RunGameActivity extends AppCompatActivity {
             return;
         }
         boolean earlyExit = prefs().getBoolean(PREF_EARLY_EXIT + gameId, false);
+        int gameCount = candidates.size();
+        if (diagnosticsAllowed()) {
+            candidates = new java.util.ArrayList<>(candidates);
+            candidates.add(TEST_NOTEPAD_64);
+            candidates.add(TEST_NOTEPAD_32);
+        }
+        final java.util.List<String> choices = candidates;
         String[] labels = new String[candidates.size()];
         int checked = 0;
         for (int i = 0; i < labels.length; i++) {
             String rel = candidates.get(i);
+            if (i >= gameCount) {
+                labels[i] = rel.equals(TEST_NOTEPAD_64) ? "Test: Wine Notepad (64-bit)" : "Test: Wine Notepad (32-bit)";
+                continue;
+            }
             long size = new File(prepared.folder, rel).length();
             labels[i] = rel + "  (" + Math.max(1, size >> 20) + " MB)";
             if (rel.equals(saved)) {
@@ -208,8 +220,10 @@ public final class RunGameActivity extends AppCompatActivity {
                         : "Which program starts the game?")
                 .setSingleChoiceItems(labels, checked, (d, which) -> choice[0] = which)
                 .setPositiveButton("Start", (d, w) -> {
-                    String exe = candidates.get(choice[0]);
-                    prefs().edit().putString(PREF_EXE + gameId, exe).remove(PREF_EARLY_EXIT + gameId).apply();
+                    String exe = choices.get(choice[0]);
+                    if (!isTest(exe)) {
+                        prefs().edit().putString(PREF_EXE + gameId, exe).remove(PREF_EARLY_EXIT + gameId).apply();
+                    }
                     worker.execute(() -> startPrepared(prepared, exe));
                 })
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {
@@ -298,8 +312,10 @@ public final class RunGameActivity extends AppCompatActivity {
             File shortcut = new File(desktop, "pcplay-" + GameMirror.safeFolderName(gameId) + ".desktop");
             FileUtils.writeString(shortcut, desktopEntry(container, exe));
 
-            prefs().edit().putString(PREF_EXE + gameId, new java.io.File(exe).getPath().replace('\\', '/'))
-                    .remove(PREF_EARLY_EXIT + gameId).apply();
+            if (!isTest(exe)) {
+                prefs().edit().putString(PREF_EXE + gameId, new java.io.File(exe).getPath().replace('\\', '/'))
+                        .remove(PREF_EARLY_EXIT + gameId).apply();
+            }
             PcPlaySession.begin(this, broker, gameId);
             Intent game = new Intent(this, XServerDisplayActivity.class)
                     .putExtra("container_id", container.id)
@@ -323,9 +339,19 @@ public final class RunGameActivity extends AppCompatActivity {
         }
     }
 
+    /** Test builds: Wine's own Notepad, to tell a Wine problem from a game problem. */
+    private static final String TEST_NOTEPAD_64 = "::test-notepad-64";
+    private static final String TEST_NOTEPAD_32 = "::test-notepad-32";
+
+    private static boolean isTest(String exe) {
+        return exe.startsWith("::test-");
+    }
+
     /** A Winlator shortcut (.desktop) that runs D:\...\game.exe in the PCPlay setup. */
     private String desktopEntry(Container container, String exe) {
-        String windowsPath = GameExe.windowsPath(exe);
+        String windowsPath = exe.equals(TEST_NOTEPAD_64) ? "C:\\windows\\system32\\notepad.exe"
+                : exe.equals(TEST_NOTEPAD_32) ? "C:\\windows\\syswow64\\notepad.exe"
+                : GameExe.windowsPath(exe);
         String home = getFilesDir().getPath() + "/imagefs/home/xuser";
         String prefix = home + "/.wine/dosdevices/z:" + home + "/.wine";
         // Winlator reads "\\\\" in the file as one backslash.
@@ -337,7 +363,7 @@ public final class RunGameActivity extends AppCompatActivity {
                 + "Type=Application\n"
                 + "StartupNotify=true\n"
                 + "Icon=\n"
-                + "StartupWMClass=" + new File(exe).getName() + "\n\n"
+                + "StartupWMClass=" + (isTest(exe) ? "notepad.exe" : new File(exe).getName()) + "\n\n"
                 + "[Extra Data]\n"
                 + "container_id=" + container.id + "\n"
                 + "lc_all=" + GAME_LOCALE + "\n"
