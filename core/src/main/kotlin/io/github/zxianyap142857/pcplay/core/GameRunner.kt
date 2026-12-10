@@ -26,7 +26,7 @@ enum class GameRunner(val id: String, val label: String, val detail: String) {
         fun fromId(id: String?): GameRunner? = entries.firstOrNull { it.id == id }
 
         /** True when the person can choose between the engine add-on and the Windows add-on. */
-        fun canChoose(engine: Engine): Boolean = engine.family in NATIVE_FAMILIES
+        fun canChoose(engine: Engine): Boolean = engine.family !in NO_CHOICE_FAMILIES
 
         /**
          * The add-on family to start: the Windows add-on when chosen for an
@@ -35,6 +35,11 @@ enum class GameRunner(val id: String, val label: String, val detail: String) {
         fun familyFor(engine: Engine, runner: GameRunner?): PluginFamily =
             if (runner == WINDOWS && canChoose(engine)) PluginFamily.WINDOWS else engine.family
 
-        private val NATIVE_FAMILIES = setOf(PluginFamily.KIRIKIRI, PluginFamily.GODOT, PluginFamily.NSCRIPTER)
+        /**
+         * Every engine with its own add-on can also use the Windows add-on, so
+         * a new engine add-on (for example YU-RIS) gets the choice without a
+         * change here.
+         */
+        private val NO_CHOICE_FAMILIES = setOf(PluginFamily.WINDOWS, PluginFamily.JOIPLAY, PluginFamily.NONE)
     }
 }

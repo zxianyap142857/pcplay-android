@@ -41,6 +41,7 @@ public final class PcPlaySession {
     private static volatile long startedAt;
     private static volatile String gameId;
     private static volatile boolean crashHandlerSet;
+    private static volatile boolean testBuild;
 
     private PcPlaySession() {}
 
@@ -51,7 +52,8 @@ public final class PcPlaySession {
         nativeLibraryDir = context.getApplicationInfo().nativeLibraryDir;
         active = true;
         startedAt = android.os.SystemClock.elapsedRealtime();
-        if (debuggable(context)) {
+        testBuild = debuggable(context);
+        if (testBuild) {
             startWineLog(context);
             recordCrashes(context.getApplicationContext());
         }
@@ -81,6 +83,12 @@ public final class PcPlaySession {
 
     /** Called by the patched Wine launcher just before Wine starts. */
     public static void addEnv(EnvVars envVars) {
+        if (active && testBuild) {
+            // Test builds: keep Wine's own error messages (Winlator turns them all
+            // off), and let the file library say what it does, for the log screen.
+            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all");
+            envVars.put("PCPLAY_FILES_LOG", "1");
+        }
         FileBroker b = broker;
         String libDir = nativeLibraryDir;
         if (!active || b == null || libDir == null || b.linkedCount() == 0) {

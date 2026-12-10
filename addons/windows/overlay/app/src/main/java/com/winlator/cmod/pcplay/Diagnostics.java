@@ -220,7 +220,8 @@ final class Diagnostics {
             String line;
             while ((line = in.readLine()) != null) {
                 String lower = line.toLowerCase(Locale.ROOT);
-                if ((lower.contains("err:") || lower.contains("not found") || lower.contains("exception"))
+                if ((lower.contains("err:") || lower.contains("not found") || lower.contains("exception")
+                        || lower.startsWith("pcplay-files"))
                         && errorCount < SHORT_LINES) {
                     errors.append(line.length() > 300 ? line.substring(0, 300) : line).append('\n');
                     errorCount++;

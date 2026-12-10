@@ -15,6 +15,8 @@
  * Environment (set by the add-on):
  *   PCPLAY_FILES_MAP     text file, one line per placeholder: "<dev> <ino> <index>"
  *   PCPLAY_FILES_SOCKET  abstract socket name of the add-on's file broker
+ *   PCPLAY_FILES_LOG     test builds only: "1" writes what the library does
+ *                        to stderr, which ends up in the add-on's Wine log
  *
  * Part of the PCPlay Windows add-on overlay.
  */
@@ -48,6 +50,33 @@ static struct link *links;
 static size_t link_count;
 static char socket_name[MAX_SOCKET_NAME + 1];
 static pthread_once_t load_once = PTHREAD_ONCE_INIT;
+static int log_on;
+static int unlisted_logged;
+#define MAX_UNLISTED_LOGS 20
+#define MAX_PATH_LOG 200
+
+/* Test builds only. One line per call, so lines from several processes do not mix. */
+__attribute__((format(printf, 1, 2)))
+static void say(const char *format, ...) {
+    if (!log_on) return;
+    char line[512];
+    int n = snprintf(line, sizeof(line), "pcplay-files[%d]: ", (int) getpid());
+    va_list ap;
+    va_start(ap, format);
+    if (n > 0 && (size_t) n < sizeof(line)) n += vsnprintf(line + n, sizeof(line) - (size_t) n, format, ap);
+    va_end(ap);
+    if (n <= 0) return;
+    if ((size_t) n >= sizeof(line) - 1) n = (int) sizeof(line) - 2;
+    line[n++] = '\n';
+    ssize_t ignored = write(2, line, (size_t) n);
+    (void) ignored;
+}
+
+static const char *short_path(const char *path) {
+    if (path == NULL) return "(fd)";
+    size_t len = strlen(path);
+    return len > MAX_PATH_LOG ? path + len - MAX_PATH_LOG : path;
+}
 
 typedef int (*open_fn)(const char *, int, ...);
 typedef int (*openat_fn)(int, const char *, int, ...);
@@ -76,13 +105,25 @@ static void load(void) {
     real___open_2 = (open2_fn) dlsym(RTLD_NEXT, "__open_2");
     real___openat_2 = (openat2_fn) dlsym(RTLD_NEXT, "__openat_2");
 
+    const char *logging = getenv("PCPLAY_FILES_LOG");
+    log_on = logging != NULL && strcmp(logging, "1") == 0;
+
     const char *name = getenv("PCPLAY_FILES_SOCKET");
     const char *map = getenv("PCPLAY_FILES_MAP");
-    if (name == NULL || map == NULL || strlen(name) == 0 || strlen(name) > MAX_SOCKET_NAME) return;
-    if (real_openat == NULL) return;
+    if (name == NULL || map == NULL || strlen(name) == 0 || strlen(name) > MAX_SOCKET_NAME) {
+        say("no file list given, not active");
+        return;
+    }
+    if (real_openat == NULL) {
+        say("openat not found, not active");
+        return;
+    }
 
     int fd = real_openat(AT_FDCWD, map, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return;
+    if (fd < 0) {
+        say("cannot read the file list (errno %d), not active", errno);
+        return;
+    }
     FILE *in = fdopen(fd, "r");
     if (in == NULL) {
         close(fd);
@@ -103,12 +144,19 @@ static void load(void) {
     fclose(in);
     if (count == 0) {
         free(table);
+        say("file list is empty, not active");
         return;
     }
     qsort(table, count, sizeof(struct link), compare_links);
     strcpy(socket_name, name);
     links = table;
     link_count = count;
+    say("active, %zu files", count);
+}
+
+/* Runs when the library is loaded, so the log shows every process it is in. */
+__attribute__((constructor)) static void on_load(void) {
+    pthread_once(&load_once, load);
 }
 
 static const struct link *find(const struct stat *st) {
@@ -163,14 +211,36 @@ static int fetch(uint32_t index) {
     return -1;
 }
 
-/* After an open: if [fd] is a placeholder opened read-only, swap in the real file. */
-static int swap_in(int fd, int flags) {
-    if (fd < 0 || link_count == 0 || (flags & O_ACCMODE) != O_RDONLY || (flags & O_DIRECTORY)) return fd;
+/*
+ * After an open: if [fd] is a placeholder, swap in the real file (read-only).
+ * A placeholder opened for writing still gets the real file, so reads work;
+ * writes fail, which is better than the game reading an empty placeholder.
+ * An open that creates or empties the file is left alone.
+ */
+static int swap_in(int fd, int flags, const char *path) {
+    if (fd < 0 || (flags & O_DIRECTORY)) return fd;
     struct stat st;
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fd;
-    const struct link *l = find(&st);
-    if (l == NULL) return fd;
     int saved = errno;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        errno = saved;
+        return fd;
+    }
+    const struct link *l = link_count == 0 ? NULL : find(&st);
+    if (l == NULL) {
+        /* An empty file of a real size looks like a placeholder the list missed. */
+        if (log_on && st.st_size >= (1 << 20) && st.st_blocks == 0 && unlisted_logged < MAX_UNLISTED_LOGS) {
+            unlisted_logged++;
+            say("empty file not in the list: %s (dev %llu ino %llu)", short_path(path),
+                (unsigned long long) st.st_dev, (unsigned long long) st.st_ino);
+        }
+        errno = saved;
+        return fd;
+    }
+    if (flags & (O_TRUNC | O_CREAT)) {
+        say("#%u opened to create or empty it, left alone: %s", l->index, short_path(path));
+        errno = saved;
+        return fd;
+    }
     int real = fetch(l->index);
     if (real >= 0) {
         int fd_flags = fcntl(fd, F_GETFD);
@@ -178,8 +248,14 @@ static int swap_in(int fd, int flags) {
         /* dup3 keeps the descriptor number the caller already has. */
         if (dup3(real, fd, (fd_flags & FD_CLOEXEC) ? O_CLOEXEC : 0) == fd) {
             if (status_flags >= 0) fcntl(fd, F_SETFL, status_flags & (O_APPEND | O_NONBLOCK));
+            say("#%u real file in place%s: %s", l->index,
+                (flags & O_ACCMODE) != O_RDONLY ? " (asked for writing, given read-only)" : "", short_path(path));
+        } else {
+            say("#%u could not swap in the real file (errno %d): %s", l->index, errno, short_path(path));
         }
         close(real);
+    } else {
+        say("#%u the add-on did not hand over the file (errno %d): %s", l->index, errno, short_path(path));
     }
     errno = saved;
     return fd;
@@ -200,7 +276,7 @@ __attribute__((visibility("default"))) int open(const char *path, int flags, ...
         errno = ENOSYS;
         return -1;
     }
-    return swap_in(real_open(path, flags, mode), flags);
+    return swap_in(real_open(path, flags, mode), flags, path);
 }
 
 __attribute__((visibility("default"))) int open64(const char *path, int flags, ...) {
@@ -214,7 +290,7 @@ __attribute__((visibility("default"))) int open64(const char *path, int flags, .
         errno = ENOSYS;
         return -1;
     }
-    return swap_in(f(path, flags, mode), flags);
+    return swap_in(f(path, flags, mode), flags, path);
 }
 
 __attribute__((visibility("default"))) int openat(int dirfd, const char *path, int flags, ...) {
@@ -227,7 +303,7 @@ __attribute__((visibility("default"))) int openat(int dirfd, const char *path, i
         errno = ENOSYS;
         return -1;
     }
-    return swap_in(real_openat(dirfd, path, flags, mode), flags);
+    return swap_in(real_openat(dirfd, path, flags, mode), flags, path);
 }
 
 __attribute__((visibility("default"))) int openat64(int dirfd, const char *path, int flags, ...) {
@@ -241,26 +317,26 @@ __attribute__((visibility("default"))) int openat64(int dirfd, const char *path,
         errno = ENOSYS;
         return -1;
     }
-    return swap_in(f(dirfd, path, flags, mode), flags);
+    return swap_in(f(dirfd, path, flags, mode), flags, path);
 }
 
 /* Fortified variants that bionic headers route open() to. */
 __attribute__((visibility("default"))) int __open_2(const char *path, int flags) {
     pthread_once(&load_once, load);
-    if (real___open_2 != NULL) return swap_in(real___open_2(path, flags), flags);
+    if (real___open_2 != NULL) return swap_in(real___open_2(path, flags), flags, path);
     if (real_open == NULL) {
         errno = ENOSYS;
         return -1;
     }
-    return swap_in(real_open(path, flags, 0), flags);
+    return swap_in(real_open(path, flags, 0), flags, path);
 }
 
 __attribute__((visibility("default"))) int __openat_2(int dirfd, const char *path, int flags) {
     pthread_once(&load_once, load);
-    if (real___openat_2 != NULL) return swap_in(real___openat_2(dirfd, path, flags), flags);
+    if (real___openat_2 != NULL) return swap_in(real___openat_2(dirfd, path, flags), flags, path);
     if (real_openat == NULL) {
         errno = ENOSYS;
         return -1;
     }
-    return swap_in(real_openat(dirfd, path, flags, 0), flags);
+    return swap_in(real_openat(dirfd, path, flags, 0), flags, path);
 }
