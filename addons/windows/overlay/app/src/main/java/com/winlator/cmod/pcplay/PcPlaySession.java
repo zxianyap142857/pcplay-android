@@ -30,6 +30,8 @@ public final class PcPlaySession {
     static final String PREVIOUS_WINE_LOG = "wine-log-previous.txt";
     private static final long MAX_WINE_LOG_BYTES = 2L << 20; // 2 MiB
     static final String PRELOAD_LIBRARY = "libpcplayfiles.so";
+    /** The same library built for x86_64, for the emulated Wine (asset, copied out at start). */
+    static final String PRELOAD_LIBRARY_X64_ASSET = "pcplay/libpcplayfiles-x64.so";
     static final String CRASH_FILE = "last-crash.txt";
     /** A game screen that closes this soon after the start most likely failed. */
     private static final long EARLY_EXIT_MS = 30_000;
@@ -37,6 +39,7 @@ public final class PcPlaySession {
     private static volatile boolean active;
     private static volatile FileBroker broker;
     private static volatile String nativeLibraryDir;
+    private static volatile String x64Library;
     private static volatile Callback<String> wineLog;
     private static volatile long startedAt;
     private static volatile String gameId;
@@ -50,6 +53,7 @@ public final class PcPlaySession {
         gameId = startedGameId;
         broker = fileBroker;
         nativeLibraryDir = context.getApplicationInfo().nativeLibraryDir;
+        x64Library = copyX64Library(context);
         active = true;
         startedAt = android.os.SystemClock.elapsedRealtime();
         testBuild = debuggable(context);
@@ -101,14 +105,54 @@ public final class PcPlaySession {
             return;
         }
         File library = new File(libDir, PRELOAD_LIBRARY);
-        if (!library.isFile()) {
-            return;
+        if (library.isFile()) {
+            // Box64 itself (arm64).
+            appendPath(envVars, "LD_PRELOAD", library.getPath());
         }
-        String preload = envVars.get("LD_PRELOAD");
-        envVars.put("LD_PRELOAD", preload == null || preload.isEmpty()
-                ? library.getPath() : preload + ":" + library.getPath());
+        String x64 = x64Library;
+        if (x64 != null) {
+            // The emulated Wine (x86_64): Box64 calls some C library functions
+            // past LD_PRELOAD, so Wine's file opens are caught here too.
+            appendPath(envVars, "BOX64_LD_PRELOAD", x64);
+        }
         envVars.put("PCPLAY_FILES_MAP", b.mapPath());
         envVars.put("PCPLAY_FILES_SOCKET", b.socketName());
+    }
+
+    private static void appendPath(EnvVars envVars, String name, String path) {
+        String current = envVars.get(name);
+        envVars.put(name, current == null || current.isEmpty() ? path : current + ":" + path);
+    }
+
+    /** Copies the x86_64 library out of the APK (assets cannot be loaded in place). */
+    private static String copyX64Library(Context context) {
+        File dir = new File(context.getFilesDir(), "pcplay");
+        File out = new File(dir, "libpcplayfiles-x64.so");
+        File part = new File(dir, "libpcplayfiles-x64.so.part");
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                return null;
+            }
+            try (java.io.InputStream in = context.getAssets().open(PRELOAD_LIBRARY_X64_ASSET);
+                 FileOutputStream os = new FileOutputStream(part)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    os.write(buf, 0, n);
+                }
+                os.getFD().sync();
+            }
+            if (!part.renameTo(out)) {
+                return null;
+            }
+            //noinspection ResultOfMethodCallIgnored
+            out.setReadable(true, true);
+            return out.getPath();
+        } catch (IOException e) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            return null;
+        }
     }
 
     /**

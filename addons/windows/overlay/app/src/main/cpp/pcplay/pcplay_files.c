@@ -19,6 +19,14 @@
  *                        to stderr, which ends up in the add-on's Wine log
  *   PCPLAY_GAME_DIR      test builds only: opens under this folder are logged
  *
+ * The same source is built twice:
+ *  - for arm64 (Android), preloaded into Box64 itself (LD_PRELOAD), and
+ *  - for x86_64 Linux, preloaded into the emulated Wine (BOX64_LD_PRELOAD).
+ *    Box64 calls some C library functions straight from the system library,
+ *    past LD_PRELOAD, so Wine's opens are caught on the emulated side.
+ * When both catch an open, the first one swaps the file; the second sees the
+ * real file and leaves it alone.
+ *
  * Part of the PCPlay Windows add-on overlay.
  */
 #define _GNU_SOURCE
@@ -29,7 +37,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
+#include <stdio.h> /* snprintf only */
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -65,7 +73,11 @@ __attribute__((format(printf, 1, 2)))
 static void say(const char *format, ...) {
     if (!log_on) return;
     char line[512];
+#if defined(__x86_64__)
+    int n = snprintf(line, sizeof(line), "pcplay-files-x64[%d]: ", (int) getpid());
+#else
     int n = snprintf(line, sizeof(line), "pcplay-files[%d]: ", (int) getpid());
+#endif
     va_list ap;
     va_start(ap, format);
     if (n > 0 && (size_t) n < sizeof(line)) n += vsnprintf(line + n, sizeof(line) - (size_t) n, format, ap);
@@ -94,6 +106,8 @@ static openat_fn real_openat;
 static openat_fn real_openat64;
 static open2_fn real___open_2;
 static openat2_fn real___openat_2;
+static open2_fn real___open64_2;
+static openat2_fn real___openat64_2;
 
 static int compare_links(const void *a, const void *b) {
     const struct link *x = a, *y = b;
@@ -109,6 +123,8 @@ static void load(void) {
     real_openat64 = (openat_fn) dlsym(RTLD_NEXT, "openat64");
     real___open_2 = (open2_fn) dlsym(RTLD_NEXT, "__open_2");
     real___openat_2 = (openat2_fn) dlsym(RTLD_NEXT, "__openat_2");
+    real___open64_2 = (open2_fn) dlsym(RTLD_NEXT, "__open64_2");
+    real___openat64_2 = (openat2_fn) dlsym(RTLD_NEXT, "__openat64_2");
 
     const char *logging = getenv("PCPLAY_FILES_LOG");
     log_on = logging != NULL && strcmp(logging, "1") == 0;
@@ -134,24 +150,42 @@ static void load(void) {
         say("cannot read the file list (errno %d), not active", errno);
         return;
     }
-    FILE *in = fdopen(fd, "r");
-    if (in == NULL) {
-        close(fd);
-        return;
-    }
+    /* Parsed by hand: no stdio, so the x86_64 build needs only basic C library calls. */
     struct link *table = calloc(MAX_LINKS, sizeof(struct link));
     size_t count = 0;
     if (table != NULL) {
-        unsigned long long dev, ino;
-        unsigned int index;
-        while (count < MAX_LINKS && fscanf(in, "%llu %llu %u", &dev, &ino, &index) == 3) {
-            table[count].dev = dev;
-            table[count].ino = ino;
-            table[count].index = index;
-            count++;
+        char buf[4096];
+        uint64_t numbers[3] = {0, 0, 0};
+        int field = 0, in_number = 0;
+        ssize_t got;
+        while (count < MAX_LINKS && (got = read(fd, buf, sizeof(buf))) > 0) {
+            for (ssize_t i = 0; i < got && count < MAX_LINKS; i++) {
+                char c = buf[i];
+                if (c >= '0' && c <= '9') {
+                    numbers[field] = numbers[field] * 10 + (uint64_t) (c - '0');
+                    in_number = 1;
+                    continue;
+                }
+                if (in_number) {
+                    in_number = 0;
+                    field++;
+                }
+                if (c == '\n') {
+                    if (field == 3) {
+                        table[count].dev = numbers[0];
+                        table[count].ino = numbers[1];
+                        table[count].index = (uint32_t) numbers[2];
+                        count++;
+                    }
+                    field = 0;
+                    numbers[0] = numbers[1] = numbers[2] = 0;
+                } else if (field > 2) {
+                    field = 3; /* extra text on the line: ignored */
+                }
+            }
         }
     }
-    fclose(in);
+    close(fd);
     if (count == 0) {
         free(table);
         say("file list is empty, not active");
@@ -363,4 +397,27 @@ __attribute__((visibility("default"))) int __openat_2(int dirfd, const char *pat
         return -1;
     }
     return swap_in(real_openat(dirfd, path, flags, 0), flags, path);
+}
+
+/* glibc's fortified 64-bit names (x86_64 Wine); bionic has none, so they are unused there. */
+__attribute__((visibility("default"))) int __open64_2(const char *path, int flags) {
+    pthread_once(&load_once, load);
+    if (real___open64_2 != NULL) return swap_in(real___open64_2(path, flags), flags, path);
+    open_fn f = real_open64 != NULL ? real_open64 : real_open;
+    if (f == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return swap_in(f(path, flags, 0), flags, path);
+}
+
+__attribute__((visibility("default"))) int __openat64_2(int dirfd, const char *path, int flags) {
+    pthread_once(&load_once, load);
+    if (real___openat64_2 != NULL) return swap_in(real___openat64_2(dirfd, path, flags), flags, path);
+    openat_fn f = real_openat64 != NULL ? real_openat64 : real_openat;
+    if (f == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return swap_in(f(dirfd, path, flags, 0), flags, path);
 }

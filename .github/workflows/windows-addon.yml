@@ -88,6 +88,16 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: bash addons/windows/apply-overlay.sh "$GITHUB_WORKSPACE/winlator"
 
+      - name: Build the file library for the emulated Wine (x86_64)
+        run: |
+          # The same source as the arm64 library; Box64 loads this one into Wine.
+          mkdir -p winlator/app/src/main/assets/pcplay
+          gcc -O2 -Wall -Wextra -Werror -shared -fPIC -U_FORTIFY_SOURCE -fno-stack-protector \
+            -o winlator/app/src/main/assets/pcplay/libpcplayfiles-x64.so \
+            addons/windows/overlay/app/src/main/cpp/pcplay/pcplay_files.c -ldl
+          strip --strip-unneeded winlator/app/src/main/assets/pcplay/libpcplayfiles-x64.so
+          file winlator/app/src/main/assets/pcplay/libpcplayfiles-x64.so
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -128,6 +138,7 @@ jobs:
           cp winlator/LICENSE out/WINLATOR-CMOD-LICENSE.txt
           cp addons/windows/README.md out/README.md
           unzip -l out/pcplay-windows-addon-debug.apk | grep -q 'lib/arm64-v8a/libpcplayfiles.so'
+          unzip -l out/pcplay-windows-addon-debug.apk | grep -q 'assets/pcplay/libpcplayfiles-x64.so'
           ls -la out
 
       - name: Sign add-on APK with the fixed test key
