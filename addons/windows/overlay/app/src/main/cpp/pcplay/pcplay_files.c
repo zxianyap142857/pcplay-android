@@ -46,6 +46,21 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#if defined(__x86_64__)
+/*
+ * Box64's C library for Android has no __errno_location, which glibc code
+ * uses for errno, and a call to a missing function stops the process. So
+ * the x86_64 build looks errno up at start and works without it if absent.
+ */
+static int *(*errno_fn)(void);
+static int no_errno;
+static int *errno_ptr(void) {
+    return errno_fn != NULL ? errno_fn() : &no_errno;
+}
+#undef errno
+#define errno (*errno_ptr())
+#endif
+
 #define MAX_LINKS 20000
 #define MAX_SOCKET_NAME 100
 
@@ -117,6 +132,10 @@ static int compare_links(const void *a, const void *b) {
 }
 
 static void load(void) {
+#if defined(__x86_64__)
+    errno_fn = (int *(*)(void)) dlsym(RTLD_DEFAULT, "__errno_location");
+    if (errno_fn == NULL) errno_fn = (int *(*)(void)) dlsym(RTLD_DEFAULT, "__errno");
+#endif
     real_open = (open_fn) dlsym(RTLD_NEXT, "open");
     real_open64 = (open_fn) dlsym(RTLD_NEXT, "open64");
     real_openat = (openat_fn) dlsym(RTLD_NEXT, "openat");
