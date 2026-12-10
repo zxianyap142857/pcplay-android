@@ -60,9 +60,12 @@ public final class RunGameActivity extends AppCompatActivity {
     private static final String PREF_EMULATION = "emulation:";
     /** Japanese games need a Japanese locale for their text and file names. */
     static final String GAME_LOCALE = "ja_JP.UTF-8";
-    /** Windows parts visual novels commonly use: movies (DirectShow) and sound. */
+    /**
+     * Windows parts: DirectShow for movies. Sound stays on Wine's own DirectSound/XAudio
+     * (Winlator's default); the Windows versions gave no sound through Winlator's audio.
+     */
     private static final String WIN_COMPONENTS =
-            "direct3d=1,directsound=1,directmusic=1,directshow=1,directplay=0,xaudio=1,vcrun2010=1,opengl=0";
+            "direct3d=1,directsound=0,directmusic=0,directshow=1,directplay=0,xaudio=0,vcrun2010=1,opengl=0";
     private static final AtomicBoolean BUSY = new AtomicBoolean(false);
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
