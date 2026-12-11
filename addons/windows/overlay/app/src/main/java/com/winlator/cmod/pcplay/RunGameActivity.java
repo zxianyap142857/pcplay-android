@@ -61,6 +61,12 @@ public final class RunGameActivity extends AppCompatActivity {
     private static final String PREF_GRAPHICS = "graphics:";
     /** Direct3D translation for this start; null keeps the setup's default (DXVK). */
     private volatile String dxWrapper;
+    /** Test builds: true runs the game on Turnip, the open-source Vulkan driver for Adreno GPUs. */
+    private volatile boolean turnip;
+    /** Turnip build bundled with Winlator Cmod (assets/graphics_driver/adrenotools-*.tzst). */
+    static final String TURNIP_DRIVER = "turnip25.1.0";
+    /** DXVK version with Turnip: Turnip gives Vulkan 1.3, so the newer DXVK can run. */
+    static final String TURNIP_DXVK = "2.4.1";
     /** Japanese games need a Japanese locale for their text and file names. */
     static final String GAME_LOCALE = "ja_JP.UTF-8";
     /**
@@ -281,17 +287,34 @@ public final class RunGameActivity extends AppCompatActivity {
                 .show();
     }
 
-    /** Test builds: DXVK (Vulkan) or WineD3D (OpenGL) for Direct3D 8/9 games. */
+    /**
+     * Test builds: DXVK (Vulkan) or WineD3D (OpenGL) for Direct3D games, on the
+     * phone's own GPU driver or on Turnip (open-source Adreno driver, newer
+     * Vulkan; helps older phones whose own driver lacks features).
+     */
     private void askForGraphics(GameMirror.Result prepared, String exe) {
-        String[] labels = {"DXVK (default)", "WineD3D (try if the game is slow or black)"};
-        int saved = "wined3d".equals(prefs().getString(PREF_GRAPHICS + gameId, "dxvk")) ? 1 : 0;
+        String[] values = {"dxvk", "wined3d", "dxvk-turnip", "wined3d-turnip"};
+        String[] labels = {
+                "DXVK, phone's driver (default)",
+                "WineD3D, phone's driver",
+                "DXVK, Turnip driver (try if pictures are black)",
+                "WineD3D, Turnip driver",
+        };
+        String savedValue = prefs().getString(PREF_GRAPHICS + gameId, "dxvk");
+        int saved = java.util.Arrays.asList(values).indexOf(savedValue);
+        if (saved < 0) {
+            saved = 0;
+        }
         final int[] choice = {saved};
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Graphics (test builds)")
                 .setSingleChoiceItems(labels, saved, (d, which) -> choice[0] = which)
                 .setPositiveButton("Start", (d, w) -> {
-                    dxWrapper = choice[0] == 1 ? "wined3d" : "dxvk";
-                    prefs().edit().putString(PREF_GRAPHICS + gameId, dxWrapper).apply();
+                    String value = values[choice[0]];
+                    turnip = value.endsWith("-turnip");
+                    dxWrapper = value.startsWith("wined3d") ? "wined3d" : "dxvk";
+                    prefs().edit().putString(PREF_GRAPHICS + gameId, value).apply();
+                    Diagnostics.graphics = value;
                     worker.execute(() -> startPrepared(prepared, exe));
                 })
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {
@@ -437,7 +460,12 @@ public final class RunGameActivity extends AppCompatActivity {
                 + "container_id=" + container.id + "\n"
                 + "lc_all=" + GAME_LOCALE + "\n"
                 + "wincomponents=" + WIN_COMPONENTS + "\n"
-                + (dxWrapper != null ? "dxwrapper=" + dxWrapper + "\n" : "");
+                + (dxWrapper != null ? "dxwrapper=" + dxWrapper + "\n" : "")
+                + (turnip ? "wrapperGraphicsDriverVersion=" + TURNIP_DRIVER + "\n" : "")
+                + (turnip && "dxvk".equals(dxWrapper)
+                        ? "dxwrapperConfig=" + Container.DEFAULT_DXWRAPPERCONFIG.replaceFirst(
+                                "^version=[^,]*", "version=" + TURNIP_DXVK) + "\n"
+                        : "");
     }
 
     private android.content.SharedPreferences prefs() {

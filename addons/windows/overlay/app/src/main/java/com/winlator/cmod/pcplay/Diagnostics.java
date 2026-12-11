@@ -27,6 +27,9 @@ final class Diagnostics {
     private static final int SHORT_LINES = 80;
     private static final int MAX_LISTED = 300;
 
+    /** Test builds: the graphics choice for this start, for the log. */
+    static volatile String graphics = "dxvk";
+
     private Diagnostics() {}
 
     static void writeStartInfo(Context context, File root, String exe, int linked) {
@@ -34,6 +37,7 @@ final class Diagnostics {
         out.append("exe: ").append(exe).append('\n');
         out.append("emulation: ").append(new String[]{"normal", "full safe", "exact (no dynarec)", "light safe", "medium safe"}[
                 Math.max(0, Math.min(4, PcPlaySession.emulationMode()))]).append('\n');
+        out.append("graphics: ").append(graphics).append('\n');
         out.append("files read in place: ").append(linked).append('\n');
         out.append(fonts(context)).append('\n');
         int[] left = {MAX_LISTED};
