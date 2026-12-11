@@ -105,7 +105,7 @@ final class Diagnostics {
                     .append(broker.servedCount()).append(" opened, ")
                     .append(broker.refusedCount()).append(" refused\n");
         }
-        out.append("\n--- start\n").append(head(new File(context.getFilesDir(), START_INFO), 13));
+        out.append("\n--- start\n").append(head(new File(context.getFilesDir(), START_INFO), 40));
         File log = new File(context.getFilesDir(), PcPlaySession.WINE_LOG);
         if (!log.isFile()) {
             log = new File(context.getFilesDir(), PcPlaySession.PREVIOUS_WINE_LOG);
