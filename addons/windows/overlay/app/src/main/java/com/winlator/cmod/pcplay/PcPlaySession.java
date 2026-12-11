@@ -141,10 +141,10 @@ public final class PcPlaySession {
             // off), and let the file library say what it does, for the log screen.
             // loaddll: which DLLs the game loads (graphics, movies); msgbox: the
             // text of any message box; seh: crashes inside the game.
-            // trace+font: which fonts the game asks for and which font Wine
-            // gives it (for garbled Japanese text). Only those few trace lines
-            // are kept in the log; see keepTrace.
-            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all,trace+font");
+            // No trace channels here: Wine writes a trace line for every letter
+            // drawn, and the game slows down more the longer it runs. For a
+            // one-off font check add ",trace+font" (keepTrace keeps the useful lines).
+            envVars.put("WINEDEBUG", "err+all,warn+module,fixme-all");
             envVars.put("PCPLAY_FILES_LOG", "1");
             if (emulationMode == 2) {
                 envVars.put("BOX64_DYNAREC", "0");
