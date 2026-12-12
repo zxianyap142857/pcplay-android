@@ -107,15 +107,15 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun prepareLaunch(game: GameEntity): LaunchResult = withContext(Dispatchers.IO) {
         val engine = Engine.fromId(game.engineId)
-        val blocked: String? = when (engine.family) {
-            PluginFamily.JOIPLAY -> "${engine.displayName} games already run in JoiPlay, so PCPlay does not launch them."
+        val chosen = GameProfile.runner(game.profileJson)
+        val family = GameRunner.familyFor(engine, chosen)
+        val blocked: String? = when (family) {
+            PluginFamily.JOIPLAY -> "${engine.displayName} games already run in JoiPlay. " +
+                "To run the game's own Windows program instead, use Play with… and pick the Windows add-on."
             PluginFamily.NONE -> "PCPlay could not find a supported engine in this game's files."
             else -> null
         }
         if (blocked != null) return@withContext block(game, blocked)
-
-        val chosen = GameProfile.runner(game.profileJson)
-        val family = GameRunner.familyFor(engine, chosen)
         val plugin = graph.plugins.findFor(family)
             // No engine add-on installed: the Windows add-on can run the game's own .exe.
             ?: (if (family != PluginFamily.WINDOWS && GameRunner.canChoose(engine)) graph.plugins.findFor(PluginFamily.WINDOWS) else null)

@@ -20,12 +20,17 @@ class GameRunnerTest {
 
     @Test
     fun choiceIsIgnoredWhereItMakesNoSense() {
-        assertEquals(PluginFamily.JOIPLAY, GameRunner.familyFor(Engine.RENPY, GameRunner.WINDOWS))
         assertEquals(PluginFamily.NONE, GameRunner.familyFor(Engine.UNKNOWN, GameRunner.WINDOWS))
         assertEquals(PluginFamily.WINDOWS, GameRunner.familyFor(Engine.SIGLUS, GameRunner.NATIVE))
         assertFalse(GameRunner.canChoose(Engine.SIGLUS))
-        assertFalse(GameRunner.canChoose(Engine.RENPY))
         assertTrue(GameRunner.canChoose(Engine.KIRIKIRI))
+    }
+
+    @Test
+    fun joiplayEnginesCanUseWindows() {
+        assertTrue(GameRunner.canChoose(Engine.RPG_MAKER))
+        assertEquals(PluginFamily.WINDOWS, GameRunner.familyFor(Engine.RPG_MAKER, GameRunner.WINDOWS))
+        assertEquals(PluginFamily.JOIPLAY, GameRunner.familyFor(Engine.RENPY, GameRunner.NATIVE))
     }
 
     @Test

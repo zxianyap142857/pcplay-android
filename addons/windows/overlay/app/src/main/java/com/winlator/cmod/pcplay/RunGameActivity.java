@@ -185,7 +185,7 @@ public final class RunGameActivity extends AppCompatActivity {
             }
             // The emulation that worked for this game before (normal unless set).
             PcPlaySession.setEmulationMode(prefs().getInt(PREF_EMULATION + gameId, 0));
-            startPrepared(prepared, exe);
+            chooseGraphicsThenStart(prepared, exe, prefs().getBoolean(PREF_EARLY_EXIT + gameId, false));
         } catch (GameMirror.MirrorException userFacing) {
             fail(userFacing.getMessage());
             release();
@@ -243,7 +243,7 @@ public final class RunGameActivity extends AppCompatActivity {
                         askForEmulation(prepared, exe);
                     } else {
                         PcPlaySession.setEmulationMode(isTest(exe) ? 0 : prefs().getInt(PREF_EMULATION + gameId, 0));
-                        worker.execute(() -> startPrepared(prepared, exe));
+                        chooseGraphicsThenStart(prepared, exe, earlyExit);
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {
@@ -289,18 +289,50 @@ public final class RunGameActivity extends AppCompatActivity {
     }
 
     /**
-     * Test builds: DXVK (Vulkan) or WineD3D (OpenGL) for Direct3D games, on the
-     * phone's own GPU driver or on Turnip (open-source Adreno driver, newer
-     * Vulkan; helps older phones whose own driver lacks features).
+     * Graphics for this game, remembered per game. Asked the first time, after
+     * the game closed right away, and on every start in test builds.
+     */
+    private void chooseGraphicsThenStart(GameMirror.Result prepared, String exe, boolean closedEarly) {
+        String saved = prefs().getString(PREF_GRAPHICS + gameId, null);
+        if (!isTest(exe) && (saved == null || closedEarly || diagnosticsAllowed())) {
+            main.post(() -> askForGraphics(prepared, exe));
+            return;
+        }
+        applyGraphics(isTest(exe) || saved == null ? "dxvk" : saved);
+        worker.execute(() -> startPrepared(prepared, exe));
+    }
+
+    private void applyGraphics(String value) {
+        turnip = value.endsWith("-turnip");
+        dxWrapper = value.startsWith("wined3d") ? "wined3d" : "dxvk";
+        Diagnostics.graphics = value;
+    }
+
+    /**
+     * DXVK (Vulkan) or WineD3D (OpenGL) for Direct3D games, on the phone's own
+     * GPU driver or on Turnip (open-source Adreno driver with newer Vulkan;
+     * helps phones whose own driver is old). Test builds also offer WineD3D on
+     * the phone's driver.
      */
     private void askForGraphics(GameMirror.Result prepared, String exe) {
-        String[] values = {"dxvk", "wined3d", "dxvk-turnip", "wined3d-turnip"};
-        String[] labels = {
-                "DXVK, phone's driver (default)",
-                "WineD3D, phone's driver",
-                "DXVK, Turnip driver (try if pictures are black)",
-                "WineD3D, Turnip driver",
-        };
+        if (isFinishing()) {
+            release();
+            return;
+        }
+        boolean test = diagnosticsAllowed();
+        String[] values = test
+                ? new String[]{"dxvk", "wined3d", "dxvk-turnip", "wined3d-turnip"}
+                : new String[]{"dxvk", "dxvk-turnip", "wined3d-turnip"};
+        String[] labels = test
+                ? new String[]{
+                        "DXVK, phone's driver (default)",
+                        "WineD3D, phone's driver",
+                        "DXVK, Turnip driver (try if pictures are black)",
+                        "WineD3D, Turnip driver"}
+                : new String[]{
+                        "Standard (DXVK)",
+                        "Turnip driver, DXVK: try if pictures are black or missing",
+                        "Turnip driver, WineD3D: try if the game still shows glitches"};
         String savedValue = prefs().getString(PREF_GRAPHICS + gameId, "dxvk");
         int saved = java.util.Arrays.asList(values).indexOf(savedValue);
         if (saved < 0) {
@@ -308,14 +340,12 @@ public final class RunGameActivity extends AppCompatActivity {
         }
         final int[] choice = {saved};
         new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Graphics (test builds)")
+                .setTitle(test ? "Graphics (test builds)" : "Graphics for this game")
                 .setSingleChoiceItems(labels, saved, (d, which) -> choice[0] = which)
                 .setPositiveButton("Start", (d, w) -> {
                     String value = values[choice[0]];
-                    turnip = value.endsWith("-turnip");
-                    dxWrapper = value.startsWith("wined3d") ? "wined3d" : "dxvk";
                     prefs().edit().putString(PREF_GRAPHICS + gameId, value).apply();
-                    Diagnostics.graphics = value;
+                    applyGraphics(value);
                     worker.execute(() -> startPrepared(prepared, exe));
                 })
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {

@@ -38,8 +38,10 @@ enum class GameRunner(val id: String, val label: String, val detail: String) {
         /**
          * Every engine with its own add-on can also use the Windows add-on, so
          * a new engine add-on (for example YU-RIS) gets the choice without a
-         * change here.
+         * change here. JoiPlay engines (RPG Maker, Ren'Py, TyranoScript) too:
+         * PCPlay does not launch them itself, but their Windows program can
+         * run in the Windows add-on.
          */
-        private val NO_CHOICE_FAMILIES = setOf(PluginFamily.WINDOWS, PluginFamily.JOIPLAY, PluginFamily.NONE)
+        private val NO_CHOICE_FAMILIES = setOf(PluginFamily.WINDOWS, PluginFamily.NONE)
     }
 }

@@ -265,7 +265,7 @@ private fun GameCard(
                         label = { Text(if (game.storageMode == StorageMode.IN_PLACE) "In place" else "On phone") },
                     )
                 }
-                val note = when (engine.family) {
+                val note = when (family) {
                     PluginFamily.JOIPLAY -> "Runs in JoiPlay"
                     PluginFamily.NONE -> "Engine not recognised"
                     else -> family.displayName
