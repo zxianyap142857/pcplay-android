@@ -183,15 +183,30 @@ final class GameMirror {
             linked.add(new Linked(entry.documentId, entry.relativePath, entry.size));
         }
 
-        // 2. Everything else: copy what is new or changed.
+        // 2. Everything else: copy what is new or changed in PCPlay's copy.
+        //    A file the game changed here (settings, saves) is kept, as long
+        //    as PCPlay's copy of it has not changed since it was copied.
+        File manifestFile = new File(canonicalTarget, MANIFEST);
+        java.util.Map<String, String> copiedFrom = readManifest(manifestFile);
+        java.util.Map<String, String> nowFrom = new java.util.HashMap<>();
         List<Entry> needed = new ArrayList<>();
         long neededBytes = 0;
         for (Entry entry : toCopy) {
             File dest = inside(canonicalTarget, entry.relativePath);
-            if (!upToDate(dest, entry) || isPlaceholderFor(dest, entry)) {
-                needed.add(entry);
-                neededBytes += Math.max(0, entry.size);
+            String source = entry.size + " " + entry.lastModified;
+            String before = copiedFrom.get(entry.relativePath);
+            boolean placeholder = isPlaceholderFor(dest, entry);
+            boolean keepLocal = dest.isFile() && !placeholder && (source.equals(before)
+                    // Copied by an older add-on (no record yet): a file the game
+                    // wrote after it was copied is newer than PCPlay's copy.
+                    || (before == null && entry.lastModified > 0
+                        && dest.lastModified() > entry.lastModified + 2000));
+            nowFrom.put(entry.relativePath, source);
+            if (keepLocal || (upToDate(dest, entry) && !placeholder)) {
+                continue;
             }
+            needed.add(entry);
+            neededBytes += Math.max(0, entry.size);
         }
 
         long free = new StatFs(canonicalTarget.getPath()).getAvailableBytes();
@@ -246,7 +261,51 @@ final class GameMirror {
             }
         }
         progress.onCopy(neededBytes, neededBytes, "");
+        writeManifest(manifestFile, nowFrom);
         return new Result(canonicalTarget, linked);
+    }
+
+    /**
+     * Record of PCPlay's copy of each copied file (size and time) when it was
+     * last copied here, so a file the game later changed is not overwritten.
+     */
+    static final String MANIFEST = ".pcplay-copied.txt";
+
+    private static java.util.Map<String, String> readManifest(File file) {
+        java.util.Map<String, String> map = new java.util.HashMap<>();
+        if (!file.isFile()) {
+            return map;
+        }
+        try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new java.io.FileInputStream(file), java.nio.charset.StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                int tab = line.lastIndexOf('\t');
+                if (tab > 0) {
+                    map.put(line.substring(0, tab), line.substring(tab + 1));
+                }
+            }
+        } catch (IOException e) {
+            map.clear(); // unreadable: behave as before (copy what differs)
+        }
+        return map;
+    }
+
+    private static void writeManifest(File file, java.util.Map<String, String> map) throws IOException {
+        File part = new File(file.getParentFile(), file.getName() + ".pcplay-part");
+        try (java.io.Writer out = new java.io.OutputStreamWriter(new FileOutputStream(part),
+                java.nio.charset.StandardCharsets.UTF_8)) {
+            for (java.util.Map.Entry<String, String> e : map.entrySet()) {
+                out.write(e.getKey());
+                out.write('\t');
+                out.write(e.getValue());
+                out.write('\n');
+            }
+        }
+        if (!part.renameTo(file)) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+        }
     }
 
     /** True for a big file of a kind games only read (not save data). */
