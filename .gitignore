@@ -22,3 +22,6 @@ signing.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Python caches (add-on build scripts)
+__pycache__/

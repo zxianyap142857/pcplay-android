@@ -1,6 +1,7 @@
 package io.github.zxianyap142857.pcplay.data
 
 import android.content.Context
+import io.github.zxianyap142857.pcplay.core.GameRunner
 import io.github.zxianyap142857.pcplay.core.MovieQuality
 import org.json.JSONObject
 
@@ -22,6 +23,17 @@ object GameProfile {
     fun withMovieQuality(json: String, quality: MovieQuality?): String {
         val obj = parse(json)
         if (quality == null) obj.remove(MovieQuality.PROFILE_KEY) else obj.put(MovieQuality.PROFILE_KEY, quality.id)
+        return obj.toString()
+    }
+
+    /** Which add-on runs the game; null means the engine's own add-on. */
+    fun runner(json: String): GameRunner? =
+        GameRunner.fromId(parse(json).optString(GameRunner.PROFILE_KEY, ""))
+
+    /** Profile with the runner set, or removed when [runner] is null or the default. */
+    fun withRunner(json: String, runner: GameRunner?): String {
+        val obj = parse(json)
+        if (runner == null || runner == GameRunner.DEFAULT) obj.remove(GameRunner.PROFILE_KEY) else obj.put(GameRunner.PROFILE_KEY, runner.id)
         return obj.toString()
     }
 

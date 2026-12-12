@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.zxianyap142857.pcplay.PcPlayApplication
 import io.github.zxianyap142857.pcplay.audit.AuditType
 import io.github.zxianyap142857.pcplay.core.Engine
+import io.github.zxianyap142857.pcplay.core.GameRunner
 import io.github.zxianyap142857.pcplay.core.ImportLimits
 import io.github.zxianyap142857.pcplay.core.MovieQuality
 import io.github.zxianyap142857.pcplay.core.PluginFamily
@@ -106,15 +107,19 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun prepareLaunch(game: GameEntity): LaunchResult = withContext(Dispatchers.IO) {
         val engine = Engine.fromId(game.engineId)
-        val blocked: String? = when (engine.family) {
-            PluginFamily.JOIPLAY -> "${engine.displayName} games already run in JoiPlay, so PCPlay does not launch them."
+        val chosen = GameProfile.runner(game.profileJson)
+        val family = GameRunner.familyFor(engine, chosen)
+        val blocked: String? = when (family) {
+            PluginFamily.JOIPLAY -> "${engine.displayName} games already run in JoiPlay. " +
+                "To run the game's own Windows program instead, use Play with… and pick the Windows add-on."
             PluginFamily.NONE -> "PCPlay could not find a supported engine in this game's files."
             else -> null
         }
         if (blocked != null) return@withContext block(game, blocked)
-
-        val plugin = graph.plugins.findFor(engine.family)
-            ?: return@withContext block(game, "Install the ${engine.family.displayName} to play ${engine.displayName} games. Add-ons arrive in the next phases.")
+        val plugin = graph.plugins.findFor(family)
+            // No engine add-on installed: the Windows add-on can run the game's own .exe.
+            ?: (if (family != PluginFamily.WINDOWS && GameRunner.canChoose(engine)) graph.plugins.findFor(PluginFamily.WINDOWS) else null)
+            ?: return@withContext block(game, missingAddOnMessage(engine, family))
 
         val folder: Uri = when (game.storageMode) {
             StorageMode.IN_PLACE -> {
@@ -141,10 +146,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private fun missingAddOnMessage(engine: Engine, family: PluginFamily): String =
+        if (family == PluginFamily.WINDOWS && engine.family != PluginFamily.WINDOWS) {
+            "This game is set to play with the Windows add-on. Install it, or choose \u201cPlay with\u201d \u2192 \u201c${GameRunner.NATIVE.label}\u201d in the game's menu."
+        } else {
+            "Install the ${family.displayName} to play ${engine.displayName} games."
+        }
+
     fun onLaunched(game: GameEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             graph.database.games().update(game.copy(lastPlayedAt = System.currentTimeMillis()))
-            audit.record(AuditType.GAME_LAUNCHED, game, Engine.fromId(game.engineId).family.displayName)
+            val family = GameRunner.familyFor(Engine.fromId(game.engineId), GameProfile.runner(game.profileJson))
+            audit.record(AuditType.GAME_LAUNCHED, game, family.displayName)
         }
     }
 
@@ -184,6 +197,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 current.copy(profileJson = GameProfile.withMovieQuality(current.profileJson, quality)),
             )
             audit.record(AuditType.PROFILE_CHANGED, current, "Movie quality: ${quality?.label ?: "Default"}")
+        }
+    }
+
+    /** Chooses which add-on runs one game (engine add-on or Windows add-on). */
+    fun setRunner(game: GameEntity, runner: GameRunner) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = graph.database.games().get(game.id) ?: return@launch
+            if ((GameProfile.runner(current.profileJson) ?: GameRunner.DEFAULT) == runner) return@launch
+            graph.database.games().update(
+                current.copy(profileJson = GameProfile.withRunner(current.profileJson, runner)),
+            )
+            audit.record(AuditType.PROFILE_CHANGED, current, "Play with: ${runner.label}")
         }
     }
 

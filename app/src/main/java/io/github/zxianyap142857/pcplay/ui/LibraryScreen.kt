@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zxianyap142857.pcplay.core.Engine
+import io.github.zxianyap142857.pcplay.core.GameRunner
 import io.github.zxianyap142857.pcplay.core.ImportLimits
 import io.github.zxianyap142857.pcplay.core.PluginFamily
 import io.github.zxianyap142857.pcplay.data.GameEntity
@@ -103,6 +104,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
     var renaming by remember { mutableStateOf<GameEntity?>(null) }
     var removing by remember { mutableStateOf<GameEntity?>(null) }
     var movieSettings by remember { mutableStateOf<GameEntity?>(null) }
+    var runnerSettings by remember { mutableStateOf<GameEntity?>(null) }
 
     Scaffold(
         topBar = {
@@ -164,6 +166,7 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
                         onRename = { renaming = game },
                         onRemove = { removing = game },
                         onMovieQuality = { movieSettings = game },
+                        onRunner = { runnerSettings = game },
                     )
                 }
             }
@@ -193,6 +196,14 @@ fun LibraryScreen(vm: LibraryViewModel, onOpen: (Screen) -> Unit) {
             defaultQuality = defaultMovieQuality,
             onPick = { vm.setMovieQuality(current, it) },
             onCancel = { movieSettings = null },
+        )
+    }
+    runnerSettings?.let { game ->
+        val current = games.firstOrNull { it.id == game.id } ?: game
+        RunnerDialog(
+            selected = GameProfile.runner(current.profileJson) ?: GameRunner.DEFAULT,
+            onPick = { vm.setRunner(current, it); runnerSettings = null },
+            onCancel = { runnerSettings = null },
         )
     }
     removing?.let { game ->
@@ -237,8 +248,10 @@ private fun GameCard(
     onRename: () -> Unit,
     onRemove: () -> Unit,
     onMovieQuality: () -> Unit,
+    onRunner: () -> Unit,
 ) {
     val engine = Engine.fromId(game.engineId)
+    val family = GameRunner.familyFor(engine, GameProfile.runner(game.profileJson))
     var menu by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onPlay)) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -252,10 +265,10 @@ private fun GameCard(
                         label = { Text(if (game.storageMode == StorageMode.IN_PLACE) "In place" else "On phone") },
                     )
                 }
-                val note = when (engine.family) {
+                val note = when (family) {
                     PluginFamily.JOIPLAY -> "Runs in JoiPlay"
                     PluginFamily.NONE -> "Engine not recognised"
-                    else -> engine.family.displayName
+                    else -> family.displayName
                 }
                 Text("$note · ${formatSize(game.sizeBytes)}", style = MaterialTheme.typography.bodySmall)
             }
@@ -263,7 +276,10 @@ private fun GameCard(
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
-                    if (engine.family == PluginFamily.KIRIKIRI) {
+                    if (GameRunner.canChoose(engine)) {
+                        DropdownMenuItem(text = { Text("Play with…") }, onClick = { menu = false; onRunner() })
+                    }
+                    if (family == PluginFamily.KIRIKIRI) {
                         DropdownMenuItem(text = { Text("Movie quality") }, onClick = { menu = false; onMovieQuality() })
                     }
                     DropdownMenuItem(text = { Text("Remove") }, onClick = { menu = false; onRemove() })
