@@ -257,12 +257,13 @@ public final class RunGameActivity extends AppCompatActivity {
     /** Test builds: how carefully Box64 translates the game's code, to find emulation problems. */
     private void askForEmulation(GameMirror.Result prepared, String exe) {
         // Shown order -> mode id (see PcPlaySession.addEnv).
-        final int[] modes = {3, 4, 1, 0, 2};
+        final int[] modes = {3, 4, 1, 0, 5, 2};
         String[] labels = {
                 "Light safe (for protected games: try first)",
                 "Medium safe",
                 "Full safe (very slow; known to pass PlayDRM)",
-                "Normal (default; fastest, but PlayDRM games freeze)",
+                "Normal (default; PlayDRM games freeze)",
+                "Fast (for games that run but lag; may crash some games)",
                 "Exact, no translation (very slow; only to test)",
         };
         int savedMode = prefs().getInt(PREF_EMULATION + gameId, 0);

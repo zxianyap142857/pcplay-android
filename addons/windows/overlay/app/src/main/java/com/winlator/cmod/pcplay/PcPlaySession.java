@@ -136,6 +136,20 @@ public final class PcPlaySession {
                 envVars.put("BOX64_DYNAREC_FASTROUND", "0");
             }
         }
+        if (active && emulationMode == 5) {
+            // Fast: Winlator's "Performance" Box64 preset (the default is its
+            // slower "Compatibility" preset). For games that run but lag.
+            envVars.put("BOX64_DYNAREC_SAFEFLAGS", "1");
+            envVars.put("BOX64_DYNAREC_FASTNAN", "1");
+            envVars.put("BOX64_DYNAREC_FASTROUND", "1");
+            envVars.put("BOX64_DYNAREC_X87DOUBLE", "0");
+            envVars.put("BOX64_DYNAREC_BIGBLOCK", "3");
+            envVars.put("BOX64_DYNAREC_STRONGMEM", "0");
+            envVars.put("BOX64_DYNAREC_FORWARD", "512");
+            envVars.put("BOX64_DYNAREC_CALLRET", "1");
+            envVars.put("BOX64_UNITYPLAYER", "0");
+            envVars.put("BOX64_MMAP32", "1");
+        }
         if (active && testBuild) {
             // Test builds: keep Wine's own error messages (Winlator turns them all
             // off), and let the file library say what it does, for the log screen.
